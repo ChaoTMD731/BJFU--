@@ -65,6 +65,7 @@ fix(ops): 从库延迟超阈值时读降级 [L-OPS-07]
 ## 5 禁止事项
 
 - 提交 `.env`、数据库密码、任何 token / 密钥
+  （例外：`ops/docker/` 下标注"仅本地开发"的容器默认口令可以入库，但禁止写入任何真实/生产口令）
 - `git push --force` 到 `main`
 - 在 migration 里 `DROP TABLE`（重置请用 `db/dev/reset.sql`）
 - 对外接口使用 `SELECT *`
@@ -101,3 +102,35 @@ npx --yes @redocly/cli lint docs/api/openapi.yaml
 - [ ] 查询有没有带 `@DataScope`？
 - [ ] 契约与数据字典同步了吗？
 - [ ] 提交信息带日志编号了吗？
+
+## 8 各 AI 工具的配置入口（规则只有一份，其余都是入口）
+
+为避免"四份规则互相打架"，本项目**只维护 `AGENTS.md` 一份规则**，其他工具的文件都指向它：
+
+| 工具 | 读取的文件 | 说明 |
+| --- | --- | --- |
+| OpenAI Codex / Codex CLI | `AGENTS.md` | 原生读取 |
+| Claude Code | `CLAUDE.md`（内含 `@AGENTS.md` 引用） | 通过引用加载，不复制内容 |
+| Cursor | `.cursor/rules/00-project.mdc` | `alwaysApply: true` |
+| GitHub Copilot | `.github/copilot-instructions.md` | 仓库级指令 |
+| Cline / Roo Code | `.clinerules` | 项目根目录 |
+| 其他工具（Aider / Windsurf / Zed…） | 手动指向 `AGENTS.md` | 不要另建规则文件 |
+
+**修改规则时只改 `AGENTS.md`**；如果某个工具需要额外语法，只加"入口"，不复制条文。
+
+## 9 启动提示词（复制给任何 AI 助手）
+
+```
+请按顺序阅读本仓库以下文件，读完用 5 行总结你的理解，这一轮不要写任何代码：
+1) AGENTS.md（硬规则，优先级最高，冲突时以它为准）
+2) docs/系统是怎么跑起来的.md（架构与数据边界）
+3) docs/db/共享内核-v1.0.md（表口径、组织隔离、已冻结的裁决）
+4) docs/api/conventions.md 与 docs/api/openapi.yaml（接口约定）
+5) docs/adr/ 全部（历史决策，不要推翻已定方案）
+6) 我负责的域相关文件（我会告诉你域名）
+
+之后每次改动前，请先复述你将要遵守的 3 条约束，再动手。
+```
+
+> 完整阅读顺序说明见 `docs/阅读顺序.md`。
+

@@ -20,16 +20,16 @@ services:
       - --collation-server=utf8mb4_0900_ai_ci
       - --skip-name-resolve
     environment:
-      MYSQL_ROOT_PASSWORD: lincao_root
-      MYSQL_DATABASE: lincao
-      TZ: UTC
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-lincao_dev_root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-lincao}
+      TZ: ${TZ:-UTC}
     ports:
       - "3307:3306"
     volumes:
       - ./master-init.sql:/docker-entrypoint-initdb.d/01-repl-user.sql:ro
       - master-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-plincao_root"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD"]
       interval: 5s
       timeout: 3s
       retries: 30
@@ -50,15 +50,15 @@ services:
       - --collation-server=utf8mb4_0900_ai_ci
       - --skip-name-resolve
     environment:
-      MYSQL_ROOT_PASSWORD: lincao_root
-      TZ: UTC
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-lincao_dev_root}
+      TZ: ${TZ:-UTC}
     ports:
       - "3308:3306"
     volumes:
       - ./replica-init.sql:/docker-entrypoint-initdb.d/01-replica.sql:ro
       - replica-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-plincao_root"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD"]
       interval: 5s
       timeout: 3s
       retries: 30

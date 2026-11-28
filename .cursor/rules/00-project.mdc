@@ -1,0 +1,28 @@
+---
+description: 智慧林草系统（数据库课程设计）项目规则
+globs:
+alwaysApply: true
+---
+
+本项目规则以仓库根目录的 **AGENTS.md** 为唯一来源。动手前先读它，尤其是：
+
+- §1 分层与依赖方向（controller → service → repository）
+- §2 目录即边界（哪个目录归谁改）
+- §3 十条硬规则
+- §5 禁止事项
+
+## 开工前阅读顺序
+
+1. `AGENTS.md`
+2. `docs/系统是怎么跑起来的.md`
+3. `docs/db/共享内核-v1.0.md`
+4. `docs/api/conventions.md` + `docs/api/openapi.yaml`
+5. `docs/adr/`
+
+## 红线（违反即打回）
+
+- SQL 只允许出现在 repository 层，且必须带 `@DataScope`
+- 禁止 ORM 自动建表；DDL 只进 `db/migrations`，须可重复执行
+- Entity 不得直接返回，必须转 DTO；ID 字符串化；时间 UTC
+- 不改他人已合并的迁移；不跨域 import 别人的 repository
+- 不提交密钥、`.env`、真实个人信息
