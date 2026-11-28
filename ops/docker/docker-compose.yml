@@ -1,0 +1,76 @@
+# 本地开发环境：MySQL 主从 + 管理界面
+# 用法：docker compose -f ops/docker/docker-compose.yml up -d
+# 端口：主 3307 / 从 3308 / Adminer 8088
+# 注意：init 脚本只在首次建卷时执行；重置环境用 `docker compose down -v`
+# 状态：D0 待实测（主从复制的 CHANGE REPLICATION SOURCE 需按实际镜像版本校验）
+
+name: lincao
+
+services:
+  mysql-master:
+    image: mysql:8.0.36
+    container_name: lincao-mysql-master
+    command:
+      - --server-id=1
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --skip-name-resolve
+    environment:
+      MYSQL_ROOT_PASSWORD: lincao_root
+      MYSQL_DATABASE: lincao
+      TZ: UTC
+    ports:
+      - "3307:3306"
+    volumes:
+      - ./master-init.sql:/docker-entrypoint-initdb.d/01-repl-user.sql:ro
+      - master-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-plincao_root"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  mysql-replica:
+    image: mysql:8.0.36
+    container_name: lincao-mysql-replica
+    depends_on:
+      mysql-master:
+        condition: service_healthy
+    command:
+      - --server-id=2
+      - --relay-log=relay-bin
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --read-only=ON
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --skip-name-resolve
+    environment:
+      MYSQL_ROOT_PASSWORD: lincao_root
+      TZ: UTC
+    ports:
+      - "3308:3306"
+    volumes:
+      - ./replica-init.sql:/docker-entrypoint-initdb.d/01-replica.sql:ro
+      - replica-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-plincao_root"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  adminer:
+    image: adminer:4
+    container_name: lincao-adminer
+    ports:
+      - "8088:8080"
+    depends_on:
+      - mysql-master
+
+volumes:
+  master-data:
+  replica-data:

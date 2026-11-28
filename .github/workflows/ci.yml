@@ -1,0 +1,153 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  database:
+    name: 数据库脚本与约束
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0.36
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: lincao
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      MYSQL_PWD: root
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境信息
+        run: |
+          mysql --version
+          mysql -h127.0.0.1 -uroot -e "SELECT VERSION(), @@character_set_server, @@collation_server;"
+
+      - name: 按序执行迁移
+        run: |
+          set -euo pipefail
+          for f in $(ls db/migrations/*.sql | sort); do
+            echo "== 执行 $f"
+            mysql -h127.0.0.1 -uroot lincao < "$f"
+          done
+
+      - name: 执行种子数据
+        run: |
+          set -euo pipefail
+          for f in $(ls db/seed/*.sql | sort); do
+            echo "== 执行 $f"
+            mysql -h127.0.0.1 -uroot lincao < "$f"
+          done
+
+      - name: 幂等性验证（迁移重放一次不应报错）
+        run: |
+          set -euo pipefail
+          for f in $(ls db/migrations/*.sql | sort); do
+            mysql -h127.0.0.1 -uroot lincao < "$f"
+          done
+          echo "OK：脚本可重复执行"
+
+      - name: 表与视图数量校验
+        run: |
+          set -euo pipefail
+          t=$(mysql -h127.0.0.1 -uroot -N -B -e "select count(*) from information_schema.tables where table_schema='lincao' and table_type='BASE TABLE'")
+          v=$(mysql -h127.0.0.1 -uroot -N -B -e "select count(*) from information_schema.views where table_schema='lincao'")
+          echo "表=$t 视图=$v"
+          test "$t" -ge 12
+          test "$v" -ge 3
+
+      - name: 约束有效性验证（脏数据必须被拒绝）
+        run: |
+          set -euo pipefail
+
+          echo "--- 用例1：区域类型非法（'GRASSLAND'），应被 CHECK 拒绝"
+          if mysql -h127.0.0.1 -uroot lincao -e \
+            "INSERT INTO core_region (region_id, region_code, region_name, region_type, org_id, longitude, latitude) \
+             VALUES (999901, 'BAD_TYPE', '约束测试', 'GRASSLAND', 1, 116.0, 40.0);" 2>/dev/null; then
+            echo "::error::CHECK 未生效：非法区域类型被插入"
+            exit 1
+          fi
+          echo "OK：已被拒绝"
+
+          echo "--- 用例2：同一设备出现第二条在任部署，应被唯一索引拒绝"
+          if mysql -h127.0.0.1 -uroot lincao -e \
+            "INSERT INTO core_device_deployment (deploy_id, device_id, region_id, start_at) \
+             VALUES (999902, 301, 202, '2026-01-01 00:00:00');" 2>/dev/null; then
+            echo "::error::uk_dep_open 未生效：出现两条开区间部署"
+            exit 1
+          fi
+          echo "OK：已被拒绝"
+
+          echo "--- 用例3：同一区域出现第二个主责，应被唯一索引拒绝"
+          if mysql -h127.0.0.1 -uroot lincao -e \
+            "INSERT INTO core_region_owner (assign_id, region_id, person_id, duty_type, start_at) \
+             VALUES (999903, 201, 104, 'PRIMARY', '2026-01-01 00:00:00');" 2>/dev/null; then
+            echo "::error::uk_ro_primary 未生效：出现两个主责"
+            exit 1
+          fi
+          echo "OK：已被拒绝"
+
+      - name: 时态查询模板验证（as-of 半开区间）
+        run: |
+          set -euo pipefail
+          R=$(mysql -h127.0.0.1 -uroot lincao -N -B -e \
+            "SELECT region_id FROM core_device_deployment \
+             WHERE device_id = 301 \
+               AND start_at <= '2026-03-01 00:00:00' \
+               AND (end_at IS NULL OR end_at > '2026-03-01 00:00:00');")
+          echo "2026-03-01 时设备 301 所在区域 = $R"
+          test "$R" = "202"
+
+  build:
+    name: 后端编译与测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 检测后端工程是否存在
+        id: probe
+        run: |
+          if [ -f apps/api/pom.xml ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::apps/api/pom.xml 尚未创建，跳过编译"
+          fi
+
+      - if: steps.probe.outputs.exists == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - if: steps.probe.outputs.exists == 'true'
+        run: mvn -B -q -f apps/api/pom.xml verify
+
+  contract:
+    name: 接口契约校验
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: OpenAPI lint
+        run: |
+          if [ ! -f docs/api/openapi.yaml ]; then
+            echo "::notice::未提供契约文件，跳过"
+            exit 0
+          fi
+          npx --yes @redocly/cli@1 lint docs/api/openapi.yaml --format=stylish

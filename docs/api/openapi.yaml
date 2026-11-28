@@ -1,0 +1,316 @@
+openapi: 3.0.3
+
+info:
+  title: 智慧林草系统 API
+  version: 0.1.0
+  description: |
+    契约入口。各域路径文件在 `docs/api/paths/<域>.yaml` 中维护，由聚合脚本汇编进本文件。
+    通用约定（分页、时间、ID、错误码、枚举）见 `docs/api/conventions.md`。
+
+    重要：所有 BIGINT 主键在 JSON 中均为 **字符串**（雪花 ID 19 位，超出 JS 安全整数）。
+  contact:
+    name: 数据库课程设计小组
+
+servers:
+  - url: http://127.0.0.1:8080
+    description: 本机开发
+  - url: http://{host}:8080
+    description: 局域网演示（host 视演示机而定）
+    variables:
+      host:
+        default: 172.27.128.21
+
+tags:
+  - name: auth
+    description: 认证与账号
+  - name: core
+    description: 共享内核（组织/区域/人员/设备）
+  - name: ops
+    description: 运维与健康检查
+
+paths:
+  /actuator/health:
+    get:
+      tags: [ops]
+      summary: 健康检查（客户端启动探活用）
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: 服务可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/v1/auth/login:
+    post:
+      tags: [auth]
+      summary: 账号密码登录
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '423':
+          description: 账号因连续失败被锁定
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/core/regions:
+    get:
+      tags: [core]
+      summary: 查询区域列表（受组织范围与区域负责范围约束）
+      operationId: listRegions
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+        - name: regionType
+          in: query
+          required: false
+          description: 区域类型过滤
+          schema:
+            type: string
+            enum: [FOREST, GRASS]
+        - name: keyword
+          in: query
+          required: false
+          description: 名称模糊匹配
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 区域分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegionPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      required: false
+      description: 页码，从 1 开始
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    SizeParam:
+      name: size
+      in: query
+      required: false
+      description: 每页条数，上限 100
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  responses:
+    Unauthorized:
+      description: 未认证或令牌失效
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+          example:
+            code: AUTH_0001
+            message: 未登录或令牌已过期
+            detail: null
+            traceId: 7f3c2a1b9d4e
+            timestamp: '2026-11-30T13:14:15Z'
+    Forbidden:
+      description: 无权限访问该资源
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    ServiceUnavailable:
+      description: 依赖（如数据库）不可用
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+
+  schemas:
+    Health:
+      type: object
+      required: [status, version]
+      properties:
+        status:
+          type: string
+          enum: [UP, DOWN]
+        version:
+          type: string
+          example: 0.1.0
+        db:
+          type: string
+          example: UP
+
+    LoginRequest:
+      type: object
+      required: [accountName, password]
+      properties:
+        accountName:
+          type: string
+          minLength: 4
+          maxLength: 64
+          example: ranger01
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+          format: password
+          example: Passw0rd!
+
+    LoginResponse:
+      type: object
+      required: [token, tokenType, expiresIn, account]
+      properties:
+        token:
+          type: string
+          description: JWT
+        tokenType:
+          type: string
+          enum: [Bearer]
+        expiresIn:
+          type: integer
+          description: 剩余有效秒数
+          example: 1800
+        account:
+          $ref: '#/components/schemas/AccountProfile'
+
+    AccountProfile:
+      type: object
+      required: [accountId, accountName, orgId, roles]
+      properties:
+        accountId:
+          type: string
+          description: 字符串化的雪花 ID
+          example: '1834219000000000001'
+        accountName:
+          type: string
+          example: ranger01
+        personId:
+          type: string
+          nullable: true
+        orgId:
+          type: string
+        orgPath:
+          type: string
+          description: 层级路径，用于子树范围判断
+          example: /1/2/
+        roles:
+          type: array
+          items:
+            type: string
+          example: [RANGER]
+
+    Region:
+      type: object
+      required: [regionId, regionCode, regionName, regionType, orgId, longitude, latitude]
+      properties:
+        regionId:
+          type: string
+        regionCode:
+          type: string
+          example: REG-20261130-00001
+        regionName:
+          type: string
+          example: 东沟示范林区
+        regionType:
+          type: string
+          enum: [FOREST, GRASS]
+        orgId:
+          type: string
+        longitude:
+          type: number
+          format: double
+          example: 116.3121
+        latitude:
+          type: number
+          format: double
+          example: 40.0512
+        areaHa:
+          type: number
+          format: double
+          nullable: true
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    RegionPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Region'
+        total:
+          type: integer
+          example: 4
+        page:
+          type: integer
+          example: 1
+        size:
+          type: integer
+          example: 20
+
+    ErrorBody:
+      type: object
+      required: [code, message, traceId, timestamp]
+      properties:
+        code:
+          type: string
+          description: 业务错误码，格式 `<域前缀>_<4位数字>`
+          example: CORE_0001
+        message:
+          type: string
+          description: 面向用户的中文提示
+        detail:
+          type: string
+          nullable: true
+          description: 面向开发者的补充信息，可为空
+        traceId:
+          type: string
+          description: 全链路追踪 ID，排查问题时提供
+        timestamp:
+          type: string
+          format: date-time

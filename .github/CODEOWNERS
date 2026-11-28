@@ -1,0 +1,28 @@
+# 文件所有权（GitHub Code Owners）
+# 说明：成员 GitHub 用户名确定后替换下方的 @TODO-成员N，否则该行不生效。
+# 规则：越靠下的更具体，优先匹配最后一条。
+
+# 默认：组长兜底
+*                                   @ChaoTMD731
+
+# 共享内核与平台域（组长）
+/apps/api/                                      @ChaoTMD731
+/docs/db/                                       @ChaoTMD731
+/db/migrations/                                 @ChaoTMD731
+/db/seed/                                       @ChaoTMD731
+/db/dev/                                        @ChaoTMD731
+/docs/api/openapi.yaml                          @ChaoTMD731 @TODO-成员2
+/docs/adr/                                      @ChaoTMD731
+/docs/规范/                                      @ChaoTMD731
+/docs/分工/                                      @ChaoTMD731
+/.github/                                       @ChaoTMD731
+
+# 客户端（成员2）
+/web/                                           @TODO-成员2
+/apps/desktop/                                  @TODO-成员2
+
+# AI 日志（各人自维护，组长汇总）
+/docs/ai-log/                                   @ChaoTMD731
+
+# 运维（成员4）
+/ops/                                           @TODO-成员4
