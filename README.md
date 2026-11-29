@@ -97,6 +97,7 @@ curl http://127.0.0.1:8080/actuator/health
 | 接口怎么调、错误码是什么 | `docs/api/conventions.md` + `openapi.yaml` |
 | 服务怎么起、数据怎么恢复 | `docs/runbook.md` |
 | 谁负责什么 | `docs/分工/分工表.md` |
+| **数据从哪来、谁去调研、怎么验收** | `docs/分工/数据调研任务书.md` |
 
 ## 分支与提交规范（摘要）
 
