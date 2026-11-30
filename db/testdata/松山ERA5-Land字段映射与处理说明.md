@@ -7,13 +7,16 @@
 | 项目 | 核对结果 |
 | --- | --- |
 | 产品与标识 | Copernicus CDS `reanalysis-era5-land-timeseries`，ERA5-Land 逐小时 ARCO 点时序。目录发布日期为 2025-06-04，DOI 为 [10.24381/ee82e357](https://doi.org/10.24381/ee82e357)，上游全量产品 DOI 为 [10.24381/cds.e2161bac](https://doi.org/10.24381/cds.e2161bac)。DataCite 未登记独立版本号，复现使用产品 ID、请求参数和文件 SHA-256 |
-| 许可 | Copernicus CDS 目录 API 标记为 **CC BY 4.0**。引用时署名 Copernicus Climate Change Service（C3S）和 ECMWF，附目录 DOI，并注明单位换算、湿度推导和截断。 [官方目录元数据](https://cds.climate.copernicus.eu/api/catalogue/v1/collections/reanalysis-era5-land-timeseries) |
+| 许可 | **Creative Commons Attribution 4.0 International（CC BY 4.0，知识共享署名 4.0 国际许可协议）**。引用时署名 Copernicus Climate Change Service（C3S）和 ECMWF，附目录 DOI，并注明单位换算、湿度推导和截断。 [官方目录元数据](https://cds.climate.copernicus.eu/api/catalogue/v1/collections/reanalysis-era5-land-timeseries) · [许可全文](https://creativecommons.org/licenses/by/4.0/) |
 | 目标格点 | **40.500000°N、115.800000°E**，采用经纬度规则格网。前期 Open-Meteo 导出坐标为 40.5°N、115.80002°E。脚本检查 CDS CSV 的坐标，接受不超过 0.0001° 的序列化差异 |
 | 空间分辨率 | CDS 导出格网为 **0.1° × 0.1°**，ERA5-Land 原生尺度标称约 **9 km**。在 40.5°N，规则格点相邻间距约为南北 11.1 km、东西 8.5 km |
 | 保护区总面积 | **6,212.96 公顷**，为北京市生态环境局公布的保护区总面积 |
+| 东沟片区、西坡草甸、北岭片区、南滩草甸面积 | 四项均未查到与种子片区一一对应的官方面积或边界，待核实。现有种子数值仍是占位 |
 | 代表性 | 该点落在官方经纬度外接范围内，作为保护区附近的单格点气象背景。一个格点无法反映各坡向、海拔或不同片区的微气候，现有资料也无法把网格点或保护区总面积直接归给某个片区 |
 
 来源与官方范围见 [CDS 逐小时时序目录](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land-timeseries?tab=overview)、[ECMWF 引用说明](https://confluence.ecmwf.int/pages/viewpage.action?pageId=453672965)、[北京市生态环境局保护区范围与面积](https://sthjj.beijing.gov.cn/bjhrb/resource/cms/2017/01/2017011211044437634.pdf)。
+
+北京市生态环境局公布的是**三类法定功能区**面积：核心区 2,603.48 公顷、缓冲区 1,528.50 公顷、实验区 2,080.98 公顷。四个课设片区需要各自的边界或官方面积表才能填值。 [官方面积与功能区划](https://sthjj.beijing.gov.cn/bjhrb/resource/cms/2017/01/2017011211044437634.pdf)
 
 ## 字段映射
 
@@ -26,14 +29,14 @@
 | `metric_value`，温度 | `t2m` 或 `2m_temperature`（K） | `T = t2m − 273.15`，单位 ℃。按四舍五入保留两位小数 |
 | `metric_value`，湿度 | `t2m` 与 `d2m`，或 `2m_temperature` 与 `2m_dewpoint_temperature`（K） | 两个字段先转摄氏度，再按下述公式推导 RH，单位 % |
 | `data_status` | `VALID` | 此回填只接受完整有效的输入，缺测和无法解析的记录触发整批预检失败 |
-| `source_type` | `REANALYSIS` | ERA5-Land 历史回填 |
+| `source_type` | `SIMULATED` 或 `REANALYSIS` | 合成 Kelvin 样本默认写 `SIMULATED`。确认原始 CDS 导出后，正式执行显式传入 `--source-type REANALYSIS` |
 | `created_at` | 数据库默认值 | 导入会话固定为 UTC |
 
-组织 1、设备 ID 和指标类型用于校验正式绑定。冻结事实表通过传感器和区域记录归属，指标类型、单位可从测点字典得出。
+导入时通过 `core_region.org_id` 联查 `core_org.org_path`，再核对设备归属。当前种子查得组织 2、路径 `/1/2/`，上级为组织 1。冻结事实表通过传感器和区域记录归属，指标类型、单位可从测点字典得出。 [当前种子](https://github.com/ChaoTMD731/BJFU--/blob/337030272afa440e05111936c4a2e5eda1c6f6bf/db/seed/V090__seed.sql)
 
 ### 温度与湿度算法
 
-`T = t2m − 273.15`、`Td = d2m − 273.15`，两者均以 ℃参与计算。相对湿度采用 Alduchov & Eskridge（1996）液态水 Magnus 系数 `a = 17.625`、`b = 243.04 °C`。
+气温和露点均按 **K − 273.15** 转为 ℃。相对湿度采用 **Alduchov & Eskridge（1996）液态水 Magnus 系数 17.625 / 243.04**，截断至 0–100%，并记录截断次数。
 
 ```text
 RH_raw = 100 × exp(a × Td / (b + Td) − a × T / (b + T))
@@ -50,18 +53,17 @@ RH = min(100, max(0, RH_raw))
 2. 在仓库根目录先运行无数据库写入的预检。完整窗口预期 26,304 小时、52,608 条记录，脚本打印输入 SHA-256 及 RH 截断数。
 
 ```powershell
-python db/testdata/import_era5_songshan.py path/to/cds-songshan.csv
-python db/testdata/import_era5_songshan.py path/to/cds-songshan.csv --start 2024-07-01 --end 2024-07-08
+python db/testdata/import_era5_songshan.py path/to/cds-songshan.csv --source-type REANALYSIS
+python db/testdata/import_era5_songshan.py path/to/cds-songshan.csv --source-type REANALYSIS --start 2024-07-01 --end 2024-07-08
 ```
 
-3. 正式登记要求组织 `1`，类型 `FARM`，路径 `/1/`，名称「北京松山国家级自然保护区管理处」。区域 `201` 的名称为「北京松山国家级自然保护区」，类型 `FOREST`，归属 `org_id=1`，设备 305/306 也归属组织 1。两台设备从 `2022-01-01 00:00:00` UTC 起部署到 201，**`end_at=NULL`**。脚本用 `--start`、`--end` 控制数据窗口，含起点、不含结束。
-4. 仓库已登记编号和开放部署。所查 `main` 提交 `3370302` 的区域 201 仍名为「松山保护区·东沟片区」，区域与两台设备都归属组织 2。正式种子维护者按第 3 步对齐后，脚本才能通过归属预检。 [当前种子](https://github.com/ChaoTMD731/BJFU--/blob/337030272afa440e05111936c4a2e5eda1c6f6bf/db/seed/V090__seed.sql)
-5. V010 合并且目标库完成迁移后，用已配置的 MySQL 客户端执行。以下参数值以团队目标库及分配给本回填的雪花节点号为准。随后以相同参数重跑，把两次输出保存为验收证据。
+3. 预检两台设备的设计部署。设备 305/306 自 `2022-01-01 00:00:00` UTC 部署在区域 201，**`end_at=NULL`**。脚本用 `--start` 和 `--end` 控制数据窗口，含起点、不含结束。
+4. V010 合并且目标库完成迁移后，用真实 CDS Kelvin 文件和已配置的 MySQL 客户端执行。以下参数以团队目标库及回填节点号为准。随后以相同参数重跑，保留两次输出。
 
 ```powershell
-python db/testdata/import_era5_songshan.py path/to/cds-songshan.csv --apply --database lincao --snowflake-node 1023
+python db/testdata/import_era5_songshan.py path/to/cds-songshan.csv --source-type REANALYSIS --apply --database lincao --snowflake-node 1023
 ```
 
 数据库写入在同一事务中完成。首跑的空目标窗口预期 `inserted=52608`，重跑预期 `inserted=0`。两遍均应返回 `actual=expected=52608`。同一测点和时点如已存在完整一致的记录则复用，发现数值、区域、状态或来源冲突则中止并保留已存在记录。
 
-隔离 MySQL 8.0.36 使用按冻结契约建的表和 Kelvin 测试数据。测试确认 293.15 K 写成 20.00 ℃，露点 283.15 K 时相对湿度写成 52.54%，超 100% 的计算值写成 100.00%。七天首跑写入 336 条，全量首跑写入 52,608 条，各自重跑新增 0 条。缺表、正式归属不符和已有记录内容冲突均被拦截。这些结果是隔离验收记录，正式批次的 CDS 文件校验值与导入日志须在实际执行时记录。
+隔离 MySQL 8.0.36 使用按冻结契约建的表和合成 Kelvin 输入，写入标签统一为 **`SIMULATED`**。测试确认 293.15 K 写成 20.00 ℃，露点 283.15 K 时相对湿度写成 52.54%，构造的超 100% 测试值写成 100.00%。七天首跑写入 336 条，全量首跑写入 52,608 条，各自重跑新增 0 条。两个窗口包含同一个人为构造的截断案例，因此各自的 `humidity_clipped` 为 1。**真实 CDS 批次的截断次数待原始文件预检后报告。**
