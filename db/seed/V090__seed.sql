@@ -4,20 +4,29 @@
 -- 归属：组长（仅组长可改）
 -- 幂等：全部使用 INSERT ... ON DUPLICATE KEY UPDATE <pk>=<pk>（重复执行不报错、不产生脏数据）
 -- 口令：所有账号统一为 Passw0rd!（仅演示用），哈希格式 sha256$<salt>$<hex>
--- 结构：1 林场 → 2 管护站（其中 1 个下挂 1 个护林点）→ 4 个区域
+--
+-- 真实锚点（v1.1，2026-11-30 定）：
+--   组织：北京松山国家级自然保护区管理处（FARM，org_id=1）
+--         下设东沟、西坡两个管护站，东沟下挂一号护林点
+--   区域：松山保护区四个片区（2 森林 + 2 草地），挂在对应管护站
+--   气象：两名虚拟测点（305 温度 / 306 湿度）部署在 201 东沟片区，
+--         数据来自 ERA5-Land，回填窗口 2022-01-01 起
+--   ⚠ 待核实：各片区中心经纬度与面积（TODO 见 docs/db/数据来源说明.md 的待确认清单）
 -- =============================================================================
 
 SET NAMES utf8mb4;
 
--- 1) 组织树
+-- 1) 组织树（松山管理处 → 两个管护站 → 一个护林点）
 INSERT INTO core_org (org_id, parent_id, org_path, org_level, org_type, org_name, org_code) VALUES
-  (1, NULL, '/1/',     0, 'FARM',    '北林示范林场',   'ORG-FARM-0001'),
-  (2, 1,    '/1/2/',   1, 'STATION', '东沟管护站',     'ORG-STA-0001'),
-  (3, 1,    '/1/3/',   1, 'STATION', '西坡管护站',     'ORG-STA-0002'),
-  (4, 2,    '/1/2/4/', 2, 'POST',    '东沟一号护林点', 'ORG-POST-0001')
-ON DUPLICATE KEY UPDATE org_id = org_id;
+  (1, NULL, '/1/',     0, 'FARM',    '北京松山国家级自然保护区管理处', 'ORG-FARM-0001'),
+  (2, 1,    '/1/2/',   1, 'STATION', '松山管理处·东沟管护站',          'ORG-STA-0001'),
+  (3, 1,    '/1/3/',   1, 'STATION', '松山管理处·西坡管护站',          'ORG-STA-0002'),
+  (4, 2,    '/1/2/4/', 2, 'POST',    '东沟一号护林点',                'ORG-POST-0001')
+ON DUPLICATE KEY UPDATE
+  org_name = VALUES(org_name),  org_code = VALUES(org_code),
+  parent_id = VALUES(parent_id), org_path = VALUES(org_path), org_level = VALUES(org_level);
 
--- 2) 人员
+-- 2) 人员（职务与姓名均为演示用，不代表真实人员）
 INSERT INTO core_person (person_id, person_code, person_name, phone, org_id, employ_status) VALUES
   (101, 'P-0001', '张林场', '13800000001', 1, 'ACTIVE'),
   (102, 'P-0002', '李站长', '13800000002', 2, 'ACTIVE'),
@@ -27,46 +36,64 @@ INSERT INTO core_person (person_id, person_code, person_name, phone, org_id, emp
   (106, 'P-0006', '周数据', '13800000006', 1, 'ACTIVE')
 ON DUPLICATE KEY UPDATE person_id = person_id;
 
--- 3) 区域：2 森林 + 2 草地，分属两个管护站
+-- 3) 区域：松山保护区的四个片区（2 森林 + 2 草地）
+--    ⚠ 经纬度为"片区中心"占位值，落在保护区大致范围内（115.95–116.10E, 40.45–40.55N），
+--      待成员1 提供片区边界或中心点后替换；面积同理。登记见 docs/db/数据来源说明.md
 INSERT INTO core_region (region_id, region_code, region_name, region_type, org_id, longitude, latitude, area_ha) VALUES
-  (201, 'REG-20260101-00001', '东沟示范林区', 'FOREST', 2, 116.3121000, 40.0512000, 126.50),
-  (202, 'REG-20260101-00002', '西坡草场',     'GRASS',  2, 116.3055000, 40.0478000,  88.20),
-  (203, 'REG-20260101-00003', '北岭防护林',   'FOREST', 3, 116.3288000, 40.0623000, 210.00),
-  (204, 'REG-20260101-00004', '南滩牧草地',   'GRASS',  3, 116.3211000, 40.0389000,  64.30)
-ON DUPLICATE KEY UPDATE region_id = region_id;
+  (201, 'REG-20260101-00001', '松山保护区·东沟片区', 'FOREST', 2, 116.0200000, 40.5000000, 126.50),
+  (202, 'REG-20260101-00002', '松山保护区·西坡草甸', 'GRASS',  2, 116.0600000, 40.4800000,  88.20),
+  (203, 'REG-20260101-00003', '松山保护区·北岭片区', 'FOREST', 3, 116.0500000, 40.5300000, 210.00),
+  (204, 'REG-20260101-00004', '松山保护区·南滩草甸', 'GRASS',  3, 116.0300000, 40.4600000,  64.30)
+ON DUPLICATE KEY UPDATE
+  region_name = VALUES(region_name), region_type = VALUES(region_type),
+  org_id = VALUES(org_id), longitude = VALUES(longitude), latitude = VALUES(latitude);
 
--- 4) 设备档案（含 2 台传感器、1 台摄像头、1 台预警器）
+-- 4) 设备档案（2 台实体传感器 + 1 摄像头 + 1 预警器 + 2 台 ERA5 虚拟测点）
 INSERT INTO core_device (device_id, device_code, device_name, device_type, model, purchased_at, warranty_until,
                          install_region_id, install_person_id, install_at, org_id) VALUES
   (301, 'DEV-20260101-00001', '东沟温湿度传感器', 'SENSOR', 'TH-2000', '2026-01-05', '2029-01-04', 201, 102, '2026-01-10 02:00:00', 2),
   (302, 'DEV-20260101-00002', '东沟防火摄像头',   'CAMERA', 'CAM-4K',  '2026-01-05', '2029-01-04', 201, 102, '2026-01-10 02:30:00', 2),
   (303, 'DEV-20260101-00003', '北岭火险预警器',   'ALARM',  'AL-100',  '2026-01-06', '2028-01-05', 203, 104, '2026-01-11 03:00:00', 3),
-  (304, 'DEV-20260101-00004', '北岭土壤传感器',   'SENSOR', 'SM-300',  '2026-01-06', '2029-01-05', 203, 104, '2026-01-11 03:20:00', 3)
-ON DUPLICATE KEY UPDATE device_id = device_id;
+  (304, 'DEV-20260101-00004', '北岭土壤传感器',   'SENSOR', 'SM-300',  '2026-01-06', '2029-01-05', 203, 104, '2026-01-11 03:20:00', 3),
+  -- ERA5-Land 回填专用：虚拟测点不是真实硬件，型号记为数据源，便于追溯
+  (305, 'DEV-20260101-00005', '松山气象测点·温度（虚拟）', 'SENSOR', 'ERA5-Land', NULL, NULL, 201, 102, '2022-01-01 00:00:00', 2),
+  (306, 'DEV-20260101-00006', '松山气象测点·湿度（虚拟）', 'SENSOR', 'ERA5-Land', NULL, NULL, 201, 102, '2022-01-01 00:00:00', 2)
+ON DUPLICATE KEY UPDATE
+  device_name = VALUES(device_name), install_region_id = VALUES(install_region_id),
+  install_at = VALUES(install_at), org_id = VALUES(org_id);
 
 -- 5) 传感器（与设备 1:0..1；device_type 与所挂设备一致，由复合外键保证）
+--    虚拟测点的 protocol 为 NULL（无硬件通道），量程按数据实际范围反推
 INSERT INTO core_sensor (sensor_id, sensor_code, device_id, device_type, metric_type, protocol, range_min, range_max) VALUES
-  (401, 'SEN-20260101-00001', 301, 'SENSOR', 'TEMP',  'MQTT', -40.00, 80.00),
-  (402, 'SEN-20260101-00002', 304, 'SENSOR', 'SOIL',  'MQTT',   0.00, 100.00),
-  (403, 'SEN-20260101-00003', 302, 'CAMERA', 'IMAGE', 'HTTP',  NULL,  NULL)
-ON DUPLICATE KEY UPDATE sensor_id = sensor_id;
+  (401, 'SEN-20260101-00001', 301, 'SENSOR', 'TEMP',     'MQTT', -40.00, 80.00),
+  (402, 'SEN-20260101-00002', 304, 'SENSOR', 'SOIL',     'MQTT',   0.00, 100.00),
+  (403, 'SEN-20260101-00003', 302, 'CAMERA', 'IMAGE',    'HTTP',  NULL,  NULL),
+  (404, 'SEN-20260101-00004', 305, 'SENSOR', 'TEMP',     NULL,   -40.00, 50.00),
+  (405, 'SEN-20260101-00005', 306, 'SENSOR', 'HUMIDITY', NULL,     0.00, 100.00)
+ON DUPLICATE KEY UPDATE
+  metric_type = VALUES(metric_type), range_min = VALUES(range_min), range_max = VALUES(range_max);
 
--- 6) 设备部署历史：设备 301 先在 202 草场，2026-06-01 迁到 201 林区（换区轨迹示例）
+-- 6) 设备部署历史
+--    设备 301：先在 202 草甸，2026-06-01 迁到 201 片区（换区轨迹示例）
+--    虚拟测点 305/306：自 2022-01-01 起持续在位，end_at 留 NULL（数据窗口由导入脚本控制）
 INSERT INTO core_device_deployment (deploy_id, device_id, region_id, start_at, end_at, changed_by, remark) VALUES
-  (501, 301, 202, '2026-01-10 02:00:00', '2026-06-01 00:00:00', 102, '初始部署在草场'),
+  (501, 301, 202, '2026-01-10 02:00:00', '2026-06-01 00:00:00', 102, '初始部署在草甸'),
   (502, 301, 201, '2026-06-01 00:00:00', NULL,                  102, '按防火需要迁至林区'),
   (503, 302, 201, '2026-01-10 02:30:00', NULL,                  102, '初始部署'),
   (504, 303, 203, '2026-01-11 03:00:00', NULL,                  104, '初始部署'),
-  (505, 304, 203, '2026-01-11 03:20:00', NULL,                  104, '初始部署')
-ON DUPLICATE KEY UPDATE deploy_id = deploy_id;
+  (505, 304, 203, '2026-01-11 03:20:00', NULL,                  104, '初始部署'),
+  (506, 305, 201, '2022-01-01 00:00:00', NULL,                  102, 'ERA5-Land 回填用虚拟部署'),
+  (507, 306, 201, '2022-01-01 00:00:00', NULL,                  102, 'ERA5-Land 回填用虚拟部署')
+ON DUPLICATE KEY UPDATE
+  region_id = VALUES(region_id), start_at = VALUES(start_at), end_at = VALUES(end_at);
 
 -- 7) 区域负责人任期：区域 201 一主责 + 一协管；人员 104 同时负责 203 与 204（一人多地）
 INSERT INTO core_region_owner (assign_id, region_id, person_id, duty_type, start_at, end_at, assigned_by, remark) VALUES
-  (601, 201, 102, 'PRIMARY', '2026-01-01 00:00:00', NULL, 101, '东沟示范林区主责'),
+  (601, 201, 102, 'PRIMARY', '2026-01-01 00:00:00', NULL, 101, '东沟片区主责'),
   (602, 201, 103, 'DEPUTY',  '2026-01-01 00:00:00', NULL, 101, '协管'),
-  (603, 202, 103, 'RANGER',  '2026-01-01 00:00:00', NULL, 101, '西坡草场护林员'),
-  (604, 203, 104, 'PRIMARY', '2026-01-01 00:00:00', NULL, 101, '北岭防护林主责'),
-  (605, 204, 104, 'RANGER',  '2026-01-01 00:00:00', NULL, 101, '南滩牧草地护林员'),
+  (603, 202, 103, 'RANGER',  '2026-01-01 00:00:00', NULL, 101, '西坡草甸护林员'),
+  (604, 203, 104, 'PRIMARY', '2026-01-01 00:00:00', NULL, 101, '北岭片区主责'),
+  (605, 204, 104, 'RANGER',  '2026-01-01 00:00:00', NULL, 101, '南滩草甸护林员'),
   -- 历史任期：2025 年 201 的负责人是 104，2026 年起换为 102（可追溯示例）
   (606, 201, 104, 'PRIMARY', '2025-01-01 00:00:00', '2026-01-01 00:00:00', 101, '上一年度负责人')
 ON DUPLICATE KEY UPDATE assign_id = assign_id;
@@ -101,10 +128,10 @@ INSERT INTO platform_account_role (account_id, role_id, granted_by) VALUES
   (706, 5, 701)
 ON DUPLICATE KEY UPDATE account_id = account_id;
 
--- 11) 业务编号序列（各域取号起点）
+-- 11) 业务编号序列
 INSERT INTO sys_sequence (seq_name, next_val) VALUES
-  ('REG', 5), ('DEV', 5), ('SEN', 4), ('WARN', 1), ('RPT', 1), ('RES', 1)
-ON DUPLICATE KEY UPDATE seq_name = seq_name;
+  ('REG', 5), ('DEV', 7), ('SEN', 6), ('WARN', 1), ('RPT', 1), ('RES', 1)
+ON DUPLICATE KEY UPDATE next_val = GREATEST(sys_sequence.next_val, VALUES(next_val));
 
 -- 12) 自检：打印基线数量（CI 日志里可见）
 SELECT 'core_org' AS table_name, COUNT(*) AS rows_cnt FROM core_org
