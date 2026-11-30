@@ -1,4 +1,4 @@
-"""Validate CDS ERA5-Land Kelvin CSVs and backfill the frozen V010 table."""
+"""Validate Kelvin CSVs and backfill Songshan readings into the frozen V010 table."""
 
 import argparse
 import csv
@@ -19,7 +19,7 @@ SNOWFLAKE_EPOCH_MS = 1288834974657
 KELVIN_OFFSET = Decimal("273.15")
 HUNDREDTH = Decimal("0.01")
 TEMP_SENSOR, RH_SENSOR = 404, 405
-SOURCE = "REANALYSIS"
+SOURCE_TYPES = ("SIMULATED", "REANALYSIS")
 ALIASES = {
     "time": ("time", "valid_time"),
     "t2m": ("t2m", "2m_temperature"),
@@ -110,7 +110,7 @@ SET time_zone = '+00:00';
 CREATE TEMPORARY TABLE songshan_checks (
   import_lock TINYINT NOT NULL DEFAULT 1,
   merged_v010_schema TINYINT NOT NULL DEFAULT 1,
-  formal_org1_region201 TINYINT NOT NULL DEFAULT 1,
+  region_organization TINYINT NOT NULL DEFAULT 1,
   formal_devices_and_sensors TINYINT NOT NULL DEFAULT 1,
   one_open_deployment_per_device TINYINT NOT NULL DEFAULT 1,
   existing_values_match TINYINT NOT NULL DEFAULT 1,
@@ -118,7 +118,7 @@ CREATE TEMPORARY TABLE songshan_checks (
   final_rows_match TINYINT NOT NULL DEFAULT 1,
   CONSTRAINT ck_songshan_import_lock CHECK (import_lock = 1),
   CONSTRAINT ck_songshan_merged_v010_schema CHECK (merged_v010_schema = 1),
-  CONSTRAINT ck_songshan_formal_org1_region201 CHECK (formal_org1_region201 = 1),
+  CONSTRAINT ck_songshan_region_organization CHECK (region_organization = 1),
   CONSTRAINT ck_songshan_formal_devices_and_sensors CHECK (formal_devices_and_sensors = 1),
   CONSTRAINT ck_songshan_open_deployment_per_device CHECK (one_open_deployment_per_device = 1),
   CONSTRAINT ck_songshan_existing_values_match CHECK (existing_values_match = 1),
@@ -151,16 +151,17 @@ CREATE TEMPORARY TABLE songshan_rows (
 ) ENGINE=InnoDB;
 START TRANSACTION;
 
-INSERT INTO songshan_checks (formal_org1_region201) SELECT COUNT(*) = 1
-FROM core_org o JOIN core_region r ON r.org_id = o.org_id
-WHERE o.org_id = 1 AND o.org_type = 'FARM' AND o.org_path = '/1/'
-  AND o.org_name = '北京松山国家级自然保护区管理处'
-  AND r.region_id = 201 AND r.region_type = 'FOREST'
-  AND r.region_name = '北京松山国家级自然保护区';
+SELECT r.org_id, o.org_path INTO @region_org_id, @region_org_path
+FROM core_region r JOIN core_org o ON o.org_id = r.org_id
+WHERE r.region_id = 201 AND r.region_type = 'FOREST'
+  AND r.is_active = 1 AND o.is_active = 1
+FOR SHARE;
+INSERT INTO songshan_checks (region_organization)
+VALUES (@region_org_id IS NOT NULL AND @region_org_path IS NOT NULL);
 
 INSERT INTO songshan_checks (formal_devices_and_sensors) SELECT COUNT(*) = 2
 FROM core_device d JOIN core_sensor s ON s.device_id = d.device_id
-WHERE d.org_id = 1 AND d.install_region_id = 201 AND d.device_type = 'SENSOR'
+WHERE d.org_id = @region_org_id AND d.install_region_id = 201 AND d.device_type = 'SENSOR'
   AND s.device_type = 'SENSOR'
   AND ((d.device_id = 305 AND s.sensor_id = 404 AND s.metric_type = 'TEMP')
     OR (d.device_id = 306 AND s.sensor_id = 405 AND s.metric_type = 'HUMIDITY'));
@@ -171,7 +172,9 @@ def sql_datetime(stamp):
     return stamp.strftime("%Y-%m-%d %H:%M:%S")
 
 
-def import_sql(rows, start, stop, node):
+def import_sql(rows, start, stop, node, source_type):
+    if source_type not in SOURCE_TYPES:
+        raise ValueError(f"Unsupported source type: {source_type}")
     sql = [PREFLIGHT_SQL, f"""
 INSERT INTO songshan_checks (one_open_deployment_per_device) SELECT
   COUNT(*) = 2 AND COUNT(DISTINCT device_id) = 2
@@ -194,7 +197,7 @@ INSERT INTO songshan_checks (existing_values_match) SELECT NOT EXISTS (
   SELECT 1 FROM songshan_rows s JOIN env_monitor_data e
     ON e.sensor_id = s.sensor_id AND e.collect_at = s.collect_at
   WHERE e.region_id <> 201 OR e.metric_value <> s.metric_value
-    OR BINARY e.source_type <> '{SOURCE}' OR BINARY e.data_status <> 'VALID'
+    OR BINARY e.source_type <> '{source_type}' OR BINARY e.data_status <> 'VALID'
 );
 INSERT INTO songshan_checks (snowflake_ids_available) SELECT NOT EXISTS (
   SELECT 1 FROM songshan_rows s JOIN env_monitor_data e ON e.data_id = s.data_id
@@ -202,7 +205,7 @@ INSERT INTO songshan_checks (snowflake_ids_available) SELECT NOT EXISTS (
 );
 
 INSERT INTO env_monitor_data (data_id, sensor_id, region_id, collect_at, metric_value, data_status, source_type)
-SELECT s.data_id, s.sensor_id, 201, s.collect_at, s.metric_value, 'VALID', '{SOURCE}'
+SELECT s.data_id, s.sensor_id, 201, s.collect_at, s.metric_value, 'VALID', '{source_type}'
 FROM songshan_rows s LEFT JOIN env_monitor_data e
   ON e.sensor_id = s.sensor_id AND e.collect_at = s.collect_at
 WHERE e.data_id IS NULL
@@ -213,14 +216,14 @@ SET @matched = (
   SELECT COUNT(*) FROM songshan_rows s JOIN env_monitor_data e
     ON e.sensor_id = s.sensor_id AND e.collect_at = s.collect_at
    AND e.region_id = 201 AND e.metric_value = s.metric_value
-   AND BINARY e.data_status = 'VALID' AND BINARY e.source_type = '{SOURCE}'
+   AND BINARY e.data_status = 'VALID' AND BINARY e.source_type = '{source_type}'
   JOIN core_sensor cs ON cs.sensor_id = e.sensor_id
   JOIN core_device_deployment d ON d.device_id = cs.device_id AND d.region_id = e.region_id
     AND d.start_at <= e.collect_at AND (d.end_at IS NULL OR e.collect_at < d.end_at)
 );
 INSERT INTO songshan_checks (final_rows_match) VALUES (@matched = @expected);
 COMMIT;
-SELECT 'SONGSHAN', @expected, @matched, @inserted, @matched - @inserted;
+SELECT 'SONGSHAN', @expected, @matched, @inserted, @matched - @inserted, @region_org_id, @region_org_path;
 """)
     return "\n".join(sql)
 
@@ -237,23 +240,29 @@ def database_import(args, rows):
         command.append(f"--user={args.user}")
     command.extend(["--batch", "--raw", "--skip-column-names", "--skip-reconnect",
                     "--default-character-set=utf8mb4", f"--database={args.database}"])
-    result = subprocess.run(command, input=import_sql(rows, args.start, args.end, args.snowflake_node).encode(),
+    sql = import_sql(rows, args.start, args.end, args.snowflake_node, args.source_type)
+    result = subprocess.run(command, input=sql.encode(),
                             capture_output=True, check=False)
     if result.returncode:
         raise ValueError("MySQL rejected the import transaction.\n" + result.stderr.decode("utf-8", "replace").strip())
     for line in result.stdout.decode("utf-8").splitlines():
         if line.startswith("SONGSHAN\t"):
-            counts = list(map(int, line.split("\t")[1:]))
-            return dict(zip(("expected", "actual", "inserted", "already_present"), counts, strict=True))
+            _, expected, actual, inserted, present, org_id, org_path = line.split("\t")
+            return {
+                "expected": int(expected), "actual": int(actual), "inserted": int(inserted),
+                "already_present": int(present), "org_id": int(org_id), "org_path": org_path,
+            }
     raise ValueError("MySQL did not return a completion record")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("csv", metavar="CDS_CSV", type=Path, nargs="+")
+    parser.add_argument("csv", metavar="KELVIN_CSV", type=Path, nargs="+")
     parser.add_argument("--start", type=utc_hour, default=FIRST, help="UTC start hour, inclusive")
     parser.add_argument("--end", type=utc_hour, default=STOP, help="UTC end hour, exclusive")
     parser.add_argument("--apply", action="store_true", help="Write to the merged V010 table")
+    parser.add_argument("--source-type", choices=SOURCE_TYPES, default="SIMULATED",
+                        help="Use REANALYSIS only for the original CDS Kelvin CSV export")
     parser.add_argument("--mysql", default="mysql", help="Path to the MySQL client")
     parser.add_argument("--defaults-extra-file", type=Path, help="Local MySQL client options file")
     parser.add_argument("--database")
@@ -271,6 +280,7 @@ def main():
         rows, inputs, clipped = kelvin_readings(args.csv, args.start, args.end)
         result = {
             "mode": "apply" if args.apply else "dry-run",
+            "source_type": args.source_type,
             "interval_utc": [args.start.isoformat(), args.end.isoformat()],
             "grid": {"latitude": 40.5, "longitude": 115.8},
             "input_sha256": inputs,
