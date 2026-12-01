@@ -36,17 +36,20 @@ INSERT INTO core_person (person_id, person_code, person_name, phone, org_id, emp
   (106, 'P-0006', '周数据', '13800000006', 1, 'ACTIVE')
 ON DUPLICATE KEY UPDATE person_id = person_id;
 
--- 3) 区域：松山保护区的四个片区（2 森林 + 2 草地）
---    ⚠ 经纬度为"片区中心"占位值，落在保护区大致范围内（115.95–116.10E, 40.45–40.55N），
---      待成员1 提供片区边界或中心点后替换；面积同理。登记见 docs/db/数据来源说明.md
+-- 3) 区域：松山保护区的四个**管理片区**（2 森林 + 2 草地）
+--    ⚠ 片区名称/边界是管理示意划分，官方无对应的"片区"面积，故 area_ha 置 NULL（契约允许）
+--    真实官方数据：总面积 6,212.96 ha；核心区 2,603.48 / 缓冲区 1,528.50 / 实验区 2,080.98 ha
+--    保护区边界（官方换算）：115.7289–115.8772E，40.4847–40.5944N
+--    201 的坐标与 ERA5-Land 取样格点（115.8E / 40.5N）一致，便于说明"数据代表该片区"
 INSERT INTO core_region (region_id, region_code, region_name, region_type, org_id, longitude, latitude, area_ha) VALUES
-  (201, 'REG-20260101-00001', '松山保护区·东沟片区', 'FOREST', 2, 116.0200000, 40.5000000, 126.50),
-  (202, 'REG-20260101-00002', '松山保护区·西坡草甸', 'GRASS',  2, 116.0600000, 40.4800000,  88.20),
-  (203, 'REG-20260101-00003', '松山保护区·北岭片区', 'FOREST', 3, 116.0500000, 40.5300000, 210.00),
-  (204, 'REG-20260101-00004', '松山保护区·南滩草甸', 'GRASS',  3, 116.0300000, 40.4600000,  64.30)
+  (201, 'REG-20260101-00001', '松山保护区·东沟片区', 'FOREST', 2, 115.8000000, 40.5000000, NULL),
+  (202, 'REG-20260101-00002', '松山保护区·西坡草甸', 'GRASS',  2, 115.8500000, 40.5400000, NULL),
+  (203, 'REG-20260101-00003', '松山保护区·北岭片区', 'FOREST', 3, 115.7400000, 40.5700000, NULL),
+  (204, 'REG-20260101-00004', '松山保护区·南滩草甸', 'GRASS',  3, 115.8300000, 40.4900000, NULL)
 ON DUPLICATE KEY UPDATE
   region_name = VALUES(region_name), region_type = VALUES(region_type),
-  org_id = VALUES(org_id), longitude = VALUES(longitude), latitude = VALUES(latitude);
+  org_id = VALUES(org_id), longitude = VALUES(longitude), latitude = VALUES(latitude),
+  area_ha = VALUES(area_ha);
 
 -- 4) 设备档案（2 台实体传感器 + 1 摄像头 + 1 预警器 + 2 台 ERA5 虚拟测点）
 INSERT INTO core_device (device_id, device_code, device_name, device_type, model, purchased_at, warranty_until,
