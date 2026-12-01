@@ -64,8 +64,8 @@ mysql -h127.0.0.1 -uroot lincao < db/testdata/res/01_res_seed.sql   # 幂等：�
 | 12 | UPDATE 却改数量 | `3819 ck_rc_stock_flat` |
 | 13 | TREE 变动填面积 | `3819 ck_rc_unit_exclusive` |
 | 14 | 变动原因为空白 | `3819 ck_rc_reason` |
-| 15 | `UPDATE res_resource_change` | `1644 RES_APPEND_ONLY` |
-| 16 | `DELETE FROM res_resource_change` | `1644 RES_APPEND_ONLY` |
+| 15 | `UPDATE res_resource_change` | `1644 资源变动记录只增不删` |
+| 16 | `DELETE FROM res_resource_change` | `1644 资源变动记录只增不删` |
 
 ## 4 批量更新 100 条的最小模板
 

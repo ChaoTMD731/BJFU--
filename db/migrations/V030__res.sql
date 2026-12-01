@@ -154,13 +154,13 @@ DROP TRIGGER IF EXISTS trg_res_change_no_update;
 CREATE TRIGGER trg_res_change_no_update
 BEFORE UPDATE ON res_resource_change
 FOR EACH ROW
-SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'RES_APPEND_ONLY: res_resource_change forbids UPDATE';
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '资源变动记录只增不删，禁止 UPDATE';
 
 DROP TRIGGER IF EXISTS trg_res_change_no_delete;
 CREATE TRIGGER trg_res_change_no_delete
 BEFORE DELETE ON res_resource_change
 FOR EACH ROW
-SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'RES_APPEND_ONLY: res_resource_change forbids DELETE';
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '资源变动记录只增不删，禁止 DELETE';
 
 -- =============================================================================
 -- 视图：每张回答一个明确问题，单位不混用
