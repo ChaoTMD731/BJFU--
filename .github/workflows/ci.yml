@@ -112,6 +112,47 @@ jobs:
           echo "2026-03-01 时设备 301 所在区域 = $R"
           test "$R" = "202"
 
+      - name: 资源域测试数据与只增不删验证
+        run: |
+          set -euo pipefail
+
+          echo "--- 执行资源域测试数据（12 资源 + 16 变动，重复执行保持幂等）"
+          mysql -h127.0.0.1 -uroot lincao < db/testdata/res/01_res_seed.sql
+          mysql -h127.0.0.1 -uroot lincao < db/testdata/res/01_res_seed.sql
+          R=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM res_resource")
+          C=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM res_resource_change")
+          echo "res_resource=$R res_resource_change=$C"
+          test "$R" -ge 10
+          test "$C" -ge 10
+
+          echo "--- 单位互斥：TREE 不得有面积、GRASS 不得有数量、不得两者都空"
+          BAD=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM res_resource WHERE (resource_type='TREE' AND area_ha IS NOT NULL) OR (resource_type='GRASS' AND quantity IS NOT NULL) OR (quantity IS NULL AND area_ha IS NULL)")
+          test "$BAD" -eq 0
+
+          echo "--- 视图：区域存量/类型汇总/变动明细"
+          RV=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_res_region_stock")
+          TV=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_res_type_summary")
+          CV=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_res_change_detail")
+          echo "region_stock=$RV type_summary=$TV change_detail=$CV"
+          test "$RV" -ge 4
+          test "$TV" -ge 1
+          test "$CV" -ge 10
+          M=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_res_change_detail WHERE change_kind='MIGRATE'")
+          test "$M" -ge 1
+
+          echo "--- 脏数据用例：16 条期望全部报错"
+          ERRS=$(mysql --force -h127.0.0.1 -uroot lincao < db/testdata/res/02_res_dirty_cases.sql 2>&1 | grep -c '^ERROR' || true)
+          echo "dirty errors=$ERRS"
+          test "$ERRS" -ge 16
+
+          echo "--- 只增不删：UPDATE/DELETE 后原记录仍在且未被篡改"
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM res_resource_change WHERE change_id=2001")" -eq 1
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM res_resource_change WHERE change_id=2001 AND change_reason='篡改原因'")" -eq 0
+
+          echo "--- 无残留脏行"
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM res_resource WHERE resource_id >= 9900")" -eq 0
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM res_resource_change WHERE change_id >= 9900")" -eq 0
+
   build:
     name: 后端编译与测试
     runs-on: ubuntu-latest
