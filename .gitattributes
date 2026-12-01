@@ -17,6 +17,8 @@
 *.xlsx  binary
 *.pdf   binary
 *.jar   binary
+# 数据文件：按原始字节保存（CSV 的 sha256 必须与 CDS 下载一致）
+*.csv   -text
 
 # 生成物标记（GitHub 语言统计里折叠）
 package-lock.json  linguist-generated=true
