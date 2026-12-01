@@ -26,10 +26,10 @@
 /db/migrations/V02*__*.sql                      @zkm0409
 /docs/api/paths/warn.yaml                       @zkm0409
 
-# 资源与设备运维域 + 前端/客户端（成员4）
-/db/migrations/V03*__*.sql                      @Ctrl-Ss-Cat
+# 资源管理域（成员1，2026-12-02 由成员4 转入）与设备运维域 + 前端/客户端（成员4）
+/db/migrations/V03*__*.sql                      @ChaoTMD731
 /db/migrations/V04*__*.sql                      @Ctrl-Ss-Cat
-/docs/api/paths/res.yaml                        @Ctrl-Ss-Cat
+/docs/api/paths/res.yaml                        @ChaoTMD731
 /docs/api/paths/ops.yaml                        @Ctrl-Ss-Cat
 /web/                                           @Ctrl-Ss-Cat
 /apps/desktop/                                  @Ctrl-Ss-Cat
