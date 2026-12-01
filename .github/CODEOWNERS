@@ -1,28 +1,43 @@
 # 文件所有权（GitHub Code Owners）
-# 说明：成员 GitHub 用户名确定后替换下方的 @TODO-成员N，否则该行不生效。
-# 规则：越靠下的更具体，优先匹配最后一条。
+# 说明：越靠下越具体，GitHub 以最后匹配的规则为准。
+# 用户名已按 2026-12-01 的实际提交作者核对：ChaoTMD731 / Subaru-awc / zkm0409 / Ctrl-Ss-Cat
 
 # 默认：组长兜底
-*                                   @ChaoTMD731
+*                                               @ChaoTMD731
 
-# 共享内核与平台域（组长）
-/apps/api/                                      @ChaoTMD731
+# 平台域与共享内核（成员1）
 /docs/db/                                       @ChaoTMD731
-/db/migrations/                                 @ChaoTMD731
+/db/migrations/V00[1-9]__*.sql                  @ChaoTMD731
+/db/migrations/V05*__*.sql                      @ChaoTMD731
 /db/seed/                                       @ChaoTMD731
 /db/dev/                                        @ChaoTMD731
-/docs/api/openapi.yaml                          @ChaoTMD731 @TODO-成员2
+/docs/api/openapi.yaml                          @ChaoTMD731
 /docs/adr/                                      @ChaoTMD731
 /docs/规范/                                      @ChaoTMD731
 /docs/分工/                                      @ChaoTMD731
 /.github/                                       @ChaoTMD731
 
-# 客户端（成员2）
-/web/                                           @TODO-成员2
-/apps/desktop/                                  @TODO-成员2
+# 环境监测域（成员2）
+/db/migrations/V01*__*.sql                      @Subaru-awc
+/db/testdata/                                   @Subaru-awc @ChaoTMD731
+/docs/api/paths/env.yaml                        @Subaru-awc
 
-# AI 日志（各人自维护，组长汇总）
-/docs/ai-log/                                   @ChaoTMD731
+# 灾害预警域（成员3）
+/db/migrations/V02*__*.sql                      @zkm0409
+/docs/api/paths/warn.yaml                       @zkm0409
 
-# 运维（成员4）
-/ops/                                           @TODO-成员4
+# 资源与设备运维域 + 前端/客户端（成员4）
+/db/migrations/V03*__*.sql                      @Ctrl-Ss-Cat
+/db/migrations/V04*__*.sql                      @Ctrl-Ss-Cat
+/docs/api/paths/res.yaml                        @Ctrl-Ss-Cat
+/docs/api/paths/ops.yaml                        @Ctrl-Ss-Cat
+/web/                                           @Ctrl-Ss-Cat
+/apps/desktop/                                  @Ctrl-Ss-Cat
+/ops/                                           @Ctrl-Ss-Cat
+
+# AI 日志：各人自维护自己的文件，组长汇总
+/docs/ai-log/成员1.md                            @ChaoTMD731
+/docs/ai-log/成员2.md                            @Subaru-awc
+/docs/ai-log/成员3.md                            @zkm0409
+/docs/ai-log/成员4.md                            @Ctrl-Ss-Cat
+/docs/ai-log/evidence/                          @ChaoTMD731

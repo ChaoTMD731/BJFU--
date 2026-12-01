@@ -55,3 +55,7 @@ binlog/
 # ---- 日志 ----
 logs/
 *.log
+
+# ---- Python ----
+__pycache__/
+*.pyc
