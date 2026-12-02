@@ -29,6 +29,8 @@ tags:
     description: 运维与健康检查
   - name: env
     description: 环境监测（监测数据查询）
+  - name: res
+    description: 资源管理（资源台账、区域存量、类型汇总、变动明细）
 
 paths:
   /actuator/health:
@@ -162,6 +164,259 @@ paths:
                 $ref: '#/components/schemas/MonitorDataPage'
         '400':
           description: 参数不合法（page/size 越界、时间格式错误、from 不早于 to）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/res/resources:
+    get:
+      tags: [res]
+      summary: 查询资源台账
+      description: |
+        按区域、类型、生长状态、编号/品种过滤。quantity 与 areaHa 互斥：
+        TREE 只有 quantity（棵），GRASS 只有 areaHa（公顷），不可相加。
+        阶段一：只读接口暂与 core/env 一致未启用鉴权；JWT 接入后改回 bearerAuth。
+      operationId: listResources
+      security: []
+      parameters:
+        - name: regionId
+          in: query
+          required: false
+          description: 区域 ID（字符串化数字）
+          schema:
+            type: string
+            example: '201'
+        - name: resourceType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [TREE, GRASS]
+        - name: growthStatus
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [SEEDLING, GROWING, MATURE]
+        - name: keyword
+          in: query
+          required: false
+          description: 资源编号或品种名模糊匹配
+          schema:
+            type: string
+            maxLength: 64
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: 资源分页结果
+          content:
+            application/json:
+              schema:
+                $ref: './paths/res.yaml#/components/schemas/ResResourcePage'
+        '400':
+          description: 参数不合法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/res/resources/batch-status:
+    post:
+      tags: [res]
+      summary: 批量更新生长状态（≤100，单事务写变动）
+      description: |
+        一个批次一个事务：锁定资源 → 写 N 条变动（同一 batchId）→ 更新台账 → 提交；
+        任一条非法整批回滚。重放同一 Idempotency-Key 返回首次结果。
+        写接口必须鉴权；实现前不得开放匿名写。
+      operationId: batchUpdateResourceStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: 请求级幂等键，映射为 batch_id；同 key 重放返回首次结果。
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './paths/res.yaml#/components/schemas/ResBatchStatusUpdateRequest'
+      responses:
+        '200':
+          description: 批处理结果
+          content:
+            application/json:
+              schema:
+                $ref: './paths/res.yaml#/components/schemas/ResBatchUpdateResult'
+        '400':
+          description: 参数非法（空数组、超过 100、重复 ID）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 资源不存在或不在数据范围
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: 幂等键冲突/资源编号冲突
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '422':
+          description: 业务规则不满足（状态流转非法、单位不匹配）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/res/statistics/region-stock:
+    get:
+      tags: [res]
+      summary: 区域当前存量（树木/草地分列）
+      description: |
+        树木存量 treeQuantity（棵）与草地存量 grassAreaHa（公顷）分列，绝不相加。
+        无资源区域也返回 0。阶段一只读接口暂未启用鉴权。
+      operationId: getResourceRegionStock
+      security: []
+      parameters:
+        - name: regionId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: regionType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [FOREST, GRASS]
+      responses:
+        '200':
+          description: 区域存量列表
+          content:
+            application/json:
+              schema:
+                $ref: './paths/res.yaml#/components/schemas/ResRegionStockList'
+        '400':
+          description: 参数不合法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/res/statistics/type-summary:
+    get:
+      tags: [res]
+      summary: 资源类型汇总（按组织/类型/生长状态）
+      description: |
+        TREE 行只填 totalQuantity（棵），GRASS 行只填 totalAreaHa（公顷），另一列为 null。
+        阶段一只读接口暂未启用鉴权。
+      operationId: getResourceTypeSummary
+      security: []
+      parameters:
+        - name: orgId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: resourceType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [TREE, GRASS]
+        - name: growthStatus
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [SEEDLING, GROWING, MATURE]
+      responses:
+        '200':
+          description: 类型汇总列表
+          content:
+            application/json:
+              schema:
+                $ref: './paths/res.yaml#/components/schemas/ResTypeSummaryList'
+        '400':
+          description: 参数不合法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/res/changes:
+    get:
+      tags: [res]
+      summary: 变动明细（append-only）
+      description: |
+        按资源、类型、changeType/changeKind、时间区间过滤；时间区间为半开区间 [from, to)。
+        迁区记录 changeType=UPDATE、changeKind=MIGRATE。阶段一只读接口暂未启用鉴权。
+      operationId: listResourceChanges
+      security: []
+      parameters:
+        - name: resourceId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: resourceType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [TREE, GRASS]
+        - name: changeType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [INCREASE, DECREASE, UPDATE]
+        - name: changeKind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [INCREASE, DECREASE, MIGRATE, STATUS_UPDATE]
+        - name: from
+          in: query
+          required: false
+          description: 起始时间（含），ISO-8601 UTC
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          description: 结束时间（不含），ISO-8601 UTC
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: 变动明细分页结果
+          content:
+            application/json:
+              schema:
+                $ref: './paths/res.yaml#/components/schemas/ResChangePage'
+        '400':
+          description: 参数不合法（时间格式、from 不早于 to、page/size 越界）
           content:
             application/json:
               schema:
