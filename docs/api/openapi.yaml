@@ -27,6 +27,8 @@ tags:
     description: 共享内核（组织/区域/人员/设备）
   - name: ops
     description: 运维与健康检查
+  - name: env
+    description: 环境监测（监测数据查询）
 
 paths:
   /actuator/health:
@@ -78,8 +80,8 @@ paths:
       tags: [core]
       summary: 查询区域列表（受组织范围与区域负责范围约束）
       operationId: listRegions
-      security:
-        - bearerAuth: []
+      # 阶段一：只读查询尚未启用鉴权（实现滞后于目标设计）；JWT 接入后改回 bearerAuth
+      security: []
       parameters:
         - $ref: '#/components/parameters/PageParam'
         - $ref: '#/components/parameters/SizeParam'
@@ -108,6 +110,62 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /api/v1/env/monitor-data:
+    get:
+      tags: [env]
+      summary: 查询监测数据（分页，按采集时间倒序）
+      description: |
+        阶段一：只读查询尚未启用鉴权；JWT 接入后改为 bearerAuth（见 docs/api/conventions.md §9）。
+        时间区间为**半开区间** `[from, to)`，与 docs/db/时态数据设计约定.md §2 一致。
+      operationId: listMonitorData
+      security: []
+      parameters:
+        - name: sensorId
+          in: query
+          required: false
+          description: 传感器 ID（字符串化数字，如 '404'）
+          schema:
+            type: string
+            example: '404'
+        - name: regionId
+          in: query
+          required: false
+          description: 区域 ID（采集时快照，如 '201'）
+          schema:
+            type: string
+            example: '201'
+        - name: from
+          in: query
+          required: false
+          description: 起始时间（含），ISO-8601 UTC
+          schema:
+            type: string
+            format: date-time
+            example: '2024-01-01T00:00:00Z'
+        - name: to
+          in: query
+          required: false
+          description: 结束时间（不含），ISO-8601 UTC
+          schema:
+            type: string
+            format: date-time
+            example: '2024-01-02T00:00:00Z'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: 监测数据分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MonitorDataPage'
+        '400':
+          description: 参数不合法（page/size 越界、时间格式错误、from 不早于 to）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
 
 components:
   securitySchemes:
@@ -314,3 +372,57 @@ components:
         timestamp:
           type: string
           format: date-time
+
+    MonitorData:
+      type: object
+      required: [dataId, sensorId, regionId, collectAt, metricValue, dataStatus, sourceType]
+      properties:
+        dataId:
+          type: string
+          description: 字符串化的雪花 ID
+          example: '1874229043000250368'
+        sensorId:
+          type: string
+          example: '404'
+        regionId:
+          type: string
+          description: 采集时所在区域（快照，不随部署变更而改写）
+          example: '201'
+        collectAt:
+          type: string
+          format: date-time
+          description: 采集时间（UTC，整点，以 Z 结尾）
+          example: '2024-12-31T23:00:00Z'
+        metricValue:
+          type: number
+          description: 监测值，两位小数；单位由传感器的 metricType 决定（TEMP=℃、HUMIDITY=%）
+          example: -10.20
+        dataStatus:
+          type: string
+          enum: [VALID, INVALID]
+        sourceType:
+          type: string
+          description: 数据来源类型，用于区分真实观测/再分析/模拟/人工
+          enum: [REAL_DEVICE, REANALYSIS, SIMULATED, MANUAL]
+        createdAt:
+          type: string
+          format: date-time
+          description: 入库时间（UTC）
+
+    MonitorDataPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MonitorData'
+        total:
+          type: integer
+          example: 26304
+        page:
+          type: integer
+          example: 1
+        size:
+          type: integer
+          example: 20
