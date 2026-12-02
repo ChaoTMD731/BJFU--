@@ -104,3 +104,48 @@ mysqlbinlog --start-datetime="2026-12-01 08:00:00" --stop-datetime="2026-12-01 0
 6. EXPLAIN 对比：有索引/无索引
 7. 删库 → 从备份恢复到指定时刻 → 记录数核对一致（**可恢复性**）
 8. 关掉 API → 看门狗自动拉起（**自愈**）
+
+## 9 数据库账号与最小权限
+
+| 账号 | 用途 | 权限 | 现状 |
+| --- | --- | --- | --- |
+| `root`@`127.0.0.1` | 只做迁移与运维 | 全部 | ⚠️ **空口令**，仅本机可用；封版前必须处理（见 §9.3） |
+| `lincao_app`@`127.0.0.1` | API 运行时专用 | `SELECT/INSERT/UPDATE/DELETE ON lincao.*` | ✅ 已建立，API 已切换 |
+
+### 9.1 建立与授权（已执行，留存备查）
+
+```sql
+CREATE USER IF NOT EXISTS 'lincao_app'@'127.0.0.1' IDENTIFIED BY '<强口令>';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lincao.* TO 'lincao_app'@'127.0.0.1';
+FLUSH PRIVILEGES;
+```
+
+**刻意不给**：`CREATE/DROP/ALTER`（DDL 只走 migration，由 root 执行）、`mysql.*` 读取权限。
+
+### 9.2 验证最小权限（两步都要做）
+
+```powershell
+mysql --host=127.0.0.1 -P3307 -ulincao_app -p lincao -e "SELECT COUNT(*) FROM env_monitor_data;"   # 应成功
+mysql --host=127.0.0.1 -P3307 -ulincao_app -p lincao -e "CREATE TABLE t(i INT);"                    # 应报 1142
+mysql --host=127.0.0.1 -P3307 -ulincao_app -p lincao -e "SELECT COUNT(*) FROM mysql.user;"          # 应报 1142
+```
+
+### 9.3 API 如何取口令
+
+`apps/api/src/main/resources/application.yml` 里是占位默认值，正式运行用环境变量覆盖：
+
+```powershell
+$env:LINCAO_DB_USER = 'lincao_app'
+$env:LINCAO_DB_PASSWORD = '<强口令>'
+java -Duser.timezone=UTC -jar apps/api/target/lincao-api-0.1.0.jar
+```
+
+> 仓库里的默认口令**仅用于本机开发库**；对外部署必须用环境变量，且不得写入 Git。
+
+### 9.4 root 收紧清单（封版前完成）
+
+- [ ] `ALTER USER 'root'@'127.0.0.1' IDENTIFIED BY '<强口令>';`
+- [ ] 确认没有 `root'@'%'`：`SELECT user, host FROM mysql.user;`
+- [ ] 把新口令写入部署机的口令保管处（不要进 Git）
+- [ ] 迁移脚本改用 `--defaults-extra-file`，不再明文传口令
+- [ ] 复核：`mysql -ulincao_app` 仍可读写、`root` 空口令登录失败

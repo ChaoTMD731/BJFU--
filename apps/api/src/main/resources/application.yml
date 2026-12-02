@@ -1,0 +1,54 @@
+server:
+  port: 8080
+  shutdown: graceful
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+spring:
+  application:
+    name: lincao-api
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3307/lincao?useSSL=false&serverTimezone=UTC&characterEncoding=utf8&allowPublicKeyRetrieval=true
+    # 应用账号：仅 SELECT/INSERT/UPDATE/DELETE on lincao.*，无 DDL 权限（最小权限，见 runbook §9）
+    # 口令通过环境变量覆盖；此处默认值仅用于本机开发库，不得用于对外部署
+    username: ${LINCAO_DB_USER:lincao_app}
+    password: ${LINCAO_DB_PASSWORD:LincaoApp@2026}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 3000
+      pool-name: lincao-master-pool
+  jackson:
+    time-zone: UTC
+    default-property-inclusion: non_null
+  mvc:
+    problemdetails:
+      enabled: false
+
+mybatis:
+  configuration:
+    map-underscore-to-camel-case: true
+    default-fetch-size: 100
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.bjfu.lincao: INFO
+
+lincao:
+  jwt:
+    # 生产必须用环境变量 LINCAO_JWT_SECRET 覆盖；默认值仅本机开发
+    secret: ${LINCAO_JWT_SECRET:dev-only-secret-change-me-min-16}
+    ttl-seconds: 28800

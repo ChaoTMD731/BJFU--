@@ -1,0 +1,409 @@
+# 设备运维域接口与 DTO（V040）。
+# 约定见 docs/api/conventions.md：分页 page/size、时间为 UTC ISO-8601 带 Z、
+# BIGINT 主键序列化为字符串、成功不套信封、失败用统一错误体。
+
+paths:
+  /api/v1/ops/devices/{deviceId}/status:
+    get:
+      tags: [ops]
+      summary: 查询单台设备的状态曲线（按采集时间倒序）
+      description: |
+        时间区间为半开区间 `[from, to)`，与 docs/db/时态数据设计约定.md §2 一致。
+        `from` 缺省为最近 24 小时，`to` 缺省为当前时刻；单次最多返回 1000 行（分页上限 100，超出请缩小时间窗）。
+        受组织范围与区域负责范围约束（@DataScope）。
+      operationId: listDeviceStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          description: 设备 ID（字符串化的雪花 ID）
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: 状态分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpsDeviceStatusPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/ops/devices/offline:
+    get:
+      tags: [ops]
+      summary: 离线设备清单（设备自报 OFFLINE，取每台设备最新状态）
+      operationId: listOfflineDevices
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 离线设备列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpsOfflineDeviceList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/ops/maintenances:
+    get:
+      tags: [ops]
+      summary: 查询维护履历（按设备或时间区间）
+      operationId: listMaintenances
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: deviceId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: maintenanceType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [INSPECT, REPAIR, REPLACE]
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: 维护履历分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpsMaintenancePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [ops]
+      summary: 登记一条巡检/维修/更换记录
+      description: |
+        维护编号由服务端用 sys_sequence 取号，客户端不传。
+        `before_status` 可省略，服务端按维护开始时刻的最近状态自动填充；
+        填写但与最近状态不一致时返回 422。
+      operationId: createMaintenance
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: 幂等键；同 key 重放返回首次结果，不重复落库
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpsMaintenanceCreate'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpsMaintenance'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 同一设备同一开始时刻已有维护记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '422':
+          description: 业务规则不满足（时间倒挂、前后状态不自洽等）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+components:
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      required: false
+      description: 页码，从 1 开始
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    SizeParam:
+      name: size
+      in: query
+      required: false
+      description: 每页条数，上限 100
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  responses:
+    Unauthorized:
+      description: 未认证或令牌失效
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    Forbidden:
+      description: 无权限访问该资源
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    NotFound:
+      description: 设备不存在
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+
+  schemas:
+    ErrorBody:
+      type: object
+      required: [code, message, traceId, timestamp]
+      properties:
+        code:
+          type: string
+          description: 业务错误码，格式 `<域前缀>_<4位数字>`，设备运维域前缀为 OPS_
+          example: OPS_0422
+        message:
+          type: string
+        detail:
+          type: string
+          nullable: true
+        traceId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+
+    OpsDeviceStatus:
+      type: object
+      required: [statusId, deviceId, regionId, collectAt, runStatus, sourceType]
+      properties:
+        statusId:
+          type: string
+        deviceId:
+          type: string
+        regionId:
+          type: string
+          description: 采集时所在区域快照
+        collectAt:
+          type: string
+          format: date-time
+          description: UTC 整点采集时间，以 Z 结尾
+        runStatus:
+          type: string
+          enum: [NORMAL, FAULT, OFFLINE]
+        batteryPct:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 100
+          description: 仅便携设备（ALARM）有值，其余设备为 null
+        signalStrength:
+          type: integer
+          nullable: true
+          minimum: -120
+          maximum: 0
+        sourceType:
+          type: string
+          enum: [DEVICE_REPORT, SYSTEM_INFER, MANUAL]
+
+    OpsDeviceStatusPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpsDeviceStatus'
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer
+
+    OpsOfflineDevice:
+      type: object
+      required: [deviceId, deviceCode, deviceName, lastReportedAt]
+      properties:
+        deviceId:
+          type: string
+        deviceCode:
+          type: string
+          example: DEV-20260101-00006
+        deviceName:
+          type: string
+        deviceType:
+          type: string
+          enum: [SENSOR, CAMERA, ALARM]
+        regionId:
+          type: string
+        lastReportedAt:
+          type: string
+          format: date-time
+        offlineHours:
+          type: integer
+          description: 距最后一次上报的小时数
+
+    OpsOfflineDeviceList:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpsOfflineDevice'
+        total:
+          type: integer
+
+    OpsMaintenance:
+      type: object
+      required: [maintenanceId, maintenanceCode, deviceId, maintenanceType, startedAt, maintainerId, content, result]
+      properties:
+        maintenanceId:
+          type: string
+        maintenanceCode:
+          type: string
+          example: MNT-20261202-00001
+        deviceId:
+          type: string
+        deviceCode:
+          type: string
+        deviceName:
+          type: string
+        maintenanceType:
+          type: string
+          enum: [INSPECT, REPAIR, REPLACE]
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        maintainerId:
+          type: string
+        maintainerName:
+          type: string
+        beforeStatus:
+          type: string
+          nullable: true
+          enum: [NORMAL, FAULT, OFFLINE]
+        afterStatus:
+          type: string
+          nullable: true
+          enum: [NORMAL, FAULT, OFFLINE]
+        content:
+          type: string
+        result:
+          type: string
+          enum: [DONE, PARTIAL, FAILED]
+        cost:
+          type: number
+          nullable: true
+          minimum: 0
+
+    OpsMaintenanceCreate:
+      type: object
+      required: [deviceId, maintenanceType, startedAt, maintainerId, content]
+      properties:
+        deviceId:
+          type: string
+        maintenanceType:
+          type: string
+          enum: [INSPECT, REPAIR, REPLACE]
+        plannedAt:
+          type: string
+          format: date-time
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        maintainerId:
+          type: string
+        beforeStatus:
+          type: string
+          nullable: true
+          enum: [NORMAL, FAULT, OFFLINE]
+          description: 省略时由服务端按维护开始时刻的最近状态自动填充
+        afterStatus:
+          type: string
+          nullable: true
+          enum: [NORMAL, FAULT, OFFLINE]
+        content:
+          type: string
+          maxLength: 500
+        result:
+          type: string
+          enum: [DONE, PARTIAL, FAILED]
+          default: DONE
+        cost:
+          type: number
+          nullable: true
+          minimum: 0
+
+    OpsMaintenancePage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpsMaintenance'
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer

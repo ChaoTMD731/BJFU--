@@ -1,0 +1,284 @@
+# 资源管理域 DTO 模型（V030）
+# 路径在 docs/api/openapi.yaml 的 /api/v1/res/* 中登记，并通过 external $ref 引用本文件 DTO。
+# 通用约定见 docs/api/conventions.md；错误码：RES_0001 / RES_0404 / RES_0409 / RES_0422。
+# 所有 BIGINT ID 在 JSON 中为字符串；时间 ISO-8601 UTC；quantity（棵）与 areaHa（公顷）互斥，不可通约。
+components:
+  schemas:
+    ResResource:
+      type: object
+      required:
+        [resourceId, resourceCode, resourceType, regionId, orgId, speciesName,
+         growthStatus, plantedAt, createdAt, updatedAt]
+      properties:
+        resourceId:
+          type: string
+          description: 字符串化的雪花 ID。
+        resourceCode:
+          type: string
+          example: RES-20260101-00001
+        resourceType:
+          type: string
+          enum: [TREE, GRASS]
+          description: 资源类型；与区域的 FOREST/GRASS 是两套枚举。
+        regionId:
+          type: string
+        orgId:
+          type: string
+          description: 数据归属组织；应等于 region.orgId。
+        speciesName:
+          type: string
+          example: 油松
+        quantity:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: 树木数量（棵）；仅 TREE 有值，GRASS 必须为 null。
+        areaHa:
+          type: number
+          format: double
+          minimum: 0
+          nullable: true
+          description: 草地面积（公顷，两位小数）；仅 GRASS 有值，TREE 必须为 null。
+        growthStatus:
+          type: string
+          enum: [SEEDLING, GROWING, MATURE]
+        plantedAt:
+          type: string
+          format: date
+          description: 种植日期（YYYY-MM-DD）。
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ResResourcePage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ResResource'
+        total:
+          type: integer
+          example: 12
+        page:
+          type: integer
+          example: 1
+        size:
+          type: integer
+          example: 20
+
+    ResRegionStock:
+      type: object
+      required:
+        [regionId, regionCode, regionName, regionType, orgId, isActive,
+         treeQuantity, grassAreaHa, resourceCount]
+      properties:
+        regionId:
+          type: string
+        regionCode:
+          type: string
+        regionName:
+          type: string
+        regionType:
+          type: string
+          enum: [FOREST, GRASS]
+        orgId:
+          type: string
+        isActive:
+          type: boolean
+        treeQuantity:
+          type: integer
+          description: 该区域树木存量（棵），只汇总 TREE。
+          example: 2600
+        grassAreaHa:
+          type: number
+          format: double
+          description: 该区域草地存量（公顷），只汇总 GRASS；与 treeQuantity 不可相加。
+          example: 3.20
+        resourceCount:
+          type: integer
+          description: 资源单元数（不是树木棵数）。
+          example: 4
+        lastUpdatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 该区域最近一次资源更新时间；无资源时为 null。
+
+    ResRegionStockList:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ResRegionStock'
+        total:
+          type: integer
+
+    ResTypeSummary:
+      type: object
+      required:
+        [orgId, resourceType, growthStatus, resourceCount, lastUpdatedAt]
+      properties:
+        orgId:
+          type: string
+        resourceType:
+          type: string
+          enum: [TREE, GRASS]
+        growthStatus:
+          type: string
+          enum: [SEEDLING, GROWING, MATURE]
+        resourceCount:
+          type: integer
+        totalQuantity:
+          type: integer
+          nullable: true
+          description: TREE 行的存量（棵）；GRASS 行为 null。
+        totalAreaHa:
+          type: number
+          format: double
+          nullable: true
+          description: GRASS 行的存量（公顷）；TREE 行为 null。
+        lastUpdatedAt:
+          type: string
+          format: date-time
+
+    ResTypeSummaryList:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ResTypeSummary'
+        total:
+          type: integer
+
+    ResChange:
+      type: object
+      required:
+        [changeId, resourceId, resourceCode, speciesName, resourceType, changeType,
+         changeKind, changeReason, growthAfter, regionBefore, regionAfter,
+         changedAt, operatorId, orgId]
+      properties:
+        changeId:
+          type: string
+        resourceId:
+          type: string
+        resourceCode:
+          type: string
+        speciesName:
+          type: string
+        resourceType:
+          type: string
+          enum: [TREE, GRASS]
+        changeType:
+          type: string
+          enum: [INCREASE, DECREASE, UPDATE]
+          description: 任务书三值：新增/减少/更新。
+        changeKind:
+          type: string
+          enum: [INCREASE, DECREASE, MIGRATE, STATUS_UPDATE]
+          description: 展示用派生值；迁区 = UPDATE 且 regionBefore != regionAfter。
+        changeReason:
+          type: string
+        quantityBefore:
+          type: integer
+          nullable: true
+        quantityAfter:
+          type: integer
+          nullable: true
+        areaBeforeHa:
+          type: number
+          format: double
+          nullable: true
+        areaAfterHa:
+          type: number
+          format: double
+          nullable: true
+        growthBefore:
+          type: string
+          enum: [SEEDLING, GROWING, MATURE]
+          nullable: true
+          description: 首次 INCREASE 建档时可为 null。
+        growthAfter:
+          type: string
+          enum: [SEEDLING, GROWING, MATURE]
+        regionBefore:
+          type: string
+        regionBeforeName:
+          type: string
+        regionAfter:
+          type: string
+        regionAfterName:
+          type: string
+        operatorId:
+          type: string
+        operatorName:
+          type: string
+        changedAt:
+          type: string
+          format: date-time
+        batchId:
+          type: string
+          nullable: true
+          description: 批量操作 ID / 幂等键；单条变动可为 null。
+        orgId:
+          type: string
+
+    ResChangePage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ResChange'
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer
+
+    ResBatchStatusUpdateRequest:
+      type: object
+      required: [resourceIds, growthStatus, reason]
+      properties:
+        resourceIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+          description: 最多 100 个资源 ID；同一批次只允许一种操作维度。
+        growthStatus:
+          type: string
+          enum: [SEEDLING, GROWING, MATURE]
+        reason:
+          type: string
+          minLength: 2
+          maxLength: 255
+          description: 写入每条变动记录的 change_reason。
+
+    ResBatchUpdateResult:
+      type: object
+      required: [batchId, updated, changeIds]
+      properties:
+        batchId:
+          type: string
+          description: 与 Idempotency-Key 对应；重放返回首次结果。
+        updated:
+          type: integer
+          example: 100
+        changeIds:
+          type: array
+          items:
+            type: string
+          description: 本次写入的变动记录 ID（字符串）。

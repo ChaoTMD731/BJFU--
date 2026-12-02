@@ -112,6 +112,114 @@ jobs:
           echo "2026-03-01 时设备 301 所在区域 = $R"
           test "$R" = "202"
 
+      - name: 资源域测试数据与只增不删验证
+        run: |
+          set -euo pipefail
+
+          echo "--- 执行资源域测试数据（12 资源 + 16 变动，重复执行保持幂等）"
+          mysql -h127.0.0.1 -uroot lincao < db/testdata/res/01_res_seed.sql
+          mysql -h127.0.0.1 -uroot lincao < db/testdata/res/01_res_seed.sql
+          R=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM res_resource")
+          C=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM res_resource_change")
+          echo "res_resource=$R res_resource_change=$C"
+          test "$R" -ge 10
+          test "$C" -ge 10
+
+          echo "--- 单位互斥：TREE 不得有面积、GRASS 不得有数量、不得两者都空"
+          BAD=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM res_resource WHERE (resource_type='TREE' AND area_ha IS NOT NULL) OR (resource_type='GRASS' AND quantity IS NOT NULL) OR (quantity IS NULL AND area_ha IS NULL)")
+          test "$BAD" -eq 0
+
+          echo "--- 视图：区域存量/类型汇总/变动明细"
+          RV=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_res_region_stock")
+          TV=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_res_type_summary")
+          CV=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_res_change_detail")
+          echo "region_stock=$RV type_summary=$TV change_detail=$CV"
+          test "$RV" -ge 4
+          test "$TV" -ge 1
+          test "$CV" -ge 10
+          M=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_res_change_detail WHERE change_kind='MIGRATE'")
+          test "$M" -ge 1
+
+          echo "--- 脏数据用例：16 条期望全部报错"
+          ERRS=$(mysql --force -h127.0.0.1 -uroot lincao < db/testdata/res/02_res_dirty_cases.sql 2>&1 | grep -c '^ERROR' || true)
+          echo "dirty errors=$ERRS"
+          test "$ERRS" -ge 16
+
+          echo "--- 只增不删：UPDATE/DELETE 后原记录仍在且未被篡改"
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM res_resource_change WHERE change_id=2001")" -eq 1
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM res_resource_change WHERE change_id=2001 AND change_reason='篡改原因'")" -eq 0
+
+          echo "--- 无残留脏行"
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM res_resource WHERE resource_id >= 9900")" -eq 0
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM res_resource_change WHERE change_id >= 9900")" -eq 0
+
+      - name: 灾害预警域测试数据与三个坑验证
+        run: |
+          set -euo pipefail
+
+          echo "--- 执行预警域测试数据（12 规则 + 24 条件 + 12 预警 + 11 公众反馈，重复执行保持幂等）"
+          mysql -h127.0.0.1 -uroot lincao < db/testdata/warn/01_warn_testdata.sql
+          mysql -h127.0.0.1 -uroot lincao < db/testdata/warn/01_warn_testdata.sql
+          R=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM warn_rule")
+          C=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM warn_rule_condition")
+          W=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM warn_record")
+          N=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM warn_notification")
+          P=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM public_report")
+          echo "rule=$R cond=$C record=$W notify=$N public=$P"
+          test "$R" -eq 12
+          test "$C" -eq 24
+          test "$W" -eq 12
+          test "$N" -ge 12
+          test "$P" -eq 11
+
+          echo "--- 坑2：去重键自检（同规则+同区域+同小时必须唯一，应返回空）"
+          DUP=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM (SELECT rule_id, region_id, dedup_bucket FROM warn_record GROUP BY 1,2,3 HAVING COUNT(*)>1) t")
+          test "$DUP" -eq 0
+
+          echo "--- 坑3：通知幂等键覆盖（每条预警的通知人数应等于触发时刻该区域负责人数）"
+          BADN=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "
+            SELECT COUNT(*) FROM (
+              SELECT w.warn_id,
+                     (SELECT COUNT(*) FROM core_region_owner o
+                       WHERE o.region_id=w.region_id AND o.start_at<=w.triggered_at
+                         AND (o.end_at IS NULL OR o.end_at>w.triggered_at)) AS expect_cnt,
+                     (SELECT COUNT(*) FROM warn_notification n WHERE n.warn_id=w.warn_id) AS real_cnt
+                FROM warn_record w) t
+             WHERE expect_cnt <> real_cnt")
+          echo "notify mismatch=$BADN"
+          test "$BADN" -eq 0
+
+          echo "--- 坑4：处理人必须是触发时刻该区域负责人（非负责人写入必须被拒）"
+          if mysql -h127.0.0.1 -uroot lincao -e \
+            "UPDATE warn_record SET handle_status='PROCESSING', handler_id=105 WHERE warn_id=7201;" 2>/dev/null; then
+            echo "::error::trg_warn_record_bu 未生效：非法处理人被接受"
+            exit 1
+          fi
+          echo "OK：已被拒绝"
+
+          echo "--- 视图：启用规则 / 未结案 / 通知送达 / 区域态势 / 公众队列"
+          V1=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_warn_active_rule")
+          V2=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_warn_open_record")
+          V3=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_warn_notify_status")
+          V4=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_warn_region_summary")
+          V5=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_public_report_queue")
+          echo "active_rule=$V1 open_record=$V2 notify=$V3 region=$V4 public=$V5"
+          test "$V1" -eq 11
+          test "$V2" -ge 1
+          test "$V3" -eq 12
+          test "$V4" -ge 4
+          test "$V5" -eq 11
+
+          echo "--- 脏数据用例：12 条期望全部报错"
+          ERRS=$(mysql --force -h127.0.0.1 -uroot lincao < db/testdata/warn/02_warn_dirty_cases.sql 2>&1 | grep -c '^ERROR' || true)
+          echo "dirty errors=$ERRS"
+          test "$ERRS" -ge 12
+
+          echo "--- 无残留脏行"
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM warn_record WHERE warn_id >= 9900")" -eq 0
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM warn_rule WHERE rule_id >= 9900")" -eq 0
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM public_report WHERE report_id >= 9900")" -eq 0
+
   build:
     name: 后端编译与测试
     runs-on: ubuntu-latest

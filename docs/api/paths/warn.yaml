@@ -1,0 +1,671 @@
+# 灾害预警域接口与 DTO（V020）
+# 在 docs/api/openapi.yaml 的 /api/v1/warn/* 中通过 external $ref 引用本文件。
+# 通用约定见 docs/api/conventions.md：分页 page/size、时间 UTC ISO-8601 带 Z、
+# BIGINT 主键序列化为字符串、成功不套信封、失败用统一错误体。
+# 错误码：WARN_0001 参数 / WARN_0404 不存在 / WARN_0409 去重冲突 / WARN_0422 业务规则不满足。
+
+paths:
+  /api/v1/warn/rules:
+    get:
+      tags: [warn]
+      summary: 查询预警规则（启用/停用全部返回，可用 isActive 过滤）
+      description: |
+        返回规则主表字段；条件明细由 `conditionText` 给出可读摘要，
+        精确结构见 `GET /api/v1/warn/rules/{ruleId}/conditions`（后续接口）。
+        受组织范围约束（@DataScope）。
+      operationId: listWarnRules
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: isActive
+          in: query
+          required: false
+          description: 启用状态过滤；缺省返回全部
+          schema:
+            type: boolean
+        - name: hazardType
+          in: query
+          required: false
+          description: 灾害类型过滤
+          schema:
+            type: string
+            enum: [FIRE, DROUGHT, PEST]
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: 规则分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WarnRulePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/warn/records:
+    get:
+      tags: [warn]
+      summary: 查询预警记录（按区域/级别/状态/时间过滤）
+      description: |
+        时间区间为半开区间 `[from, to)`，与 docs/db/时态数据设计约定.md §2 一致。
+        `from` 缺省为最近 7 天，`to` 缺省为当前时刻。
+        受组织范围与区域负责范围二维约束（@DataScope）。
+      operationId: listWarnRecords
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: regionId
+          in: query
+          required: false
+          description: 区域 ID（字符串化的雪花 ID）
+          schema:
+            type: string
+        - name: handleStatus
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, PROCESSING, CLOSED]
+        - name: warnLevel
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [GENERAL, MODERATE, SEVERE, CRITICAL]
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: 预警分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WarnRecordPage'
+        '400':
+          description: 参数不合法（时间格式错误、from 不早于 to）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/warn/records/{warnId}:
+    get:
+      tags: [warn]
+      summary: 单条预警详情（含触发时刻快照与通知送达情况）
+      operationId: getWarnRecord
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: warnId
+          in: path
+          required: true
+          description: 预警 ID（字符串化的雪花 ID）
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 预警详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WarnRecordDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 预警不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+              example:
+                code: WARN_0404
+                message: 预警不存在
+                traceId: 7f3c2a1b9d4e
+                timestamp: '2026-12-01T10:20:00Z'
+
+  /api/v1/warn/records/{warnId}/handle:
+    patch:
+      tags: [warn]
+      summary: 处理预警（流转处理状态）
+      description: |
+        `handlerId` 必须是**触发时刻该区域的负责人之一**，否则返回 422（数据库触发器同样会拒绝）。
+        状态机只允许前进：PENDING→PROCESSING→CLOSED；PENDING 可直接 CLOSED（误报）。
+        已结案不可重开。
+      operationId: handleWarnRecord
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: warnId
+          in: path
+          required: true
+          description: 预警 ID（字符串化的雪花 ID）
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WarnHandleRequest'
+      responses:
+        '200':
+          description: 处理成功，返回更新后的预警
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WarnRecordDetail'
+        '400':
+          description: 参数不合法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 预警不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '422':
+          description: 业务规则不满足（处理人非该区域负责人、状态机非法流转、已结案重开）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+              example:
+                code: WARN_0422
+                message: 处理人非法：必须是触发时刻该区域的负责人之一
+                detail: warnId=7201, handlerId=105
+                traceId: 7f3c2a1b9d4e
+                timestamp: '2026-12-01T10:30:00Z'
+
+  /api/v1/warn/records/{warnId}/notifications:
+    get:
+      tags: [warn]
+      summary: 查询某条预警的通知送达情况
+      operationId: listWarnNotifications
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: warnId
+          in: path
+          required: true
+          description: 预警 ID（字符串化的雪花 ID）
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 通知列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WarnNotificationList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 预警不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/warn/public-reports:
+    post:
+      tags: [warn]
+      summary: 提交公众异常反馈（公众角色唯一写操作）
+      description: |
+        允许匿名提交（`reporterName` / `reporterPhone` 均可缺省）。
+        `longitude` 与 `latitude` 必须同时提供或同时缺省。
+        服务端从会话注入 `orgId`，前端传入的 `orgId` 一律忽略；
+        未登录的公众入口由网关注入固定的公众组织。
+      operationId: createPublicReport
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublicReportCreateRequest'
+      responses:
+        '201':
+          description: 提交成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicReport'
+        '400':
+          description: 参数不合法（类型非法、经纬度越界、经纬度只给一个）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '429':
+          description: 触发限流（公众接口按 IP 限流）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+    get:
+      tags: [warn]
+      summary: 查询公众反馈队列（管理员视角，待核实在前）
+      operationId: listPublicReports
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: reportStatus
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, ACCEPTED, REJECTED, CONVERTED]
+        - name: reportType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [FIRE, PEST, ILLEGAL, OTHER]
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: 反馈分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicReportPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+components:
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      required: false
+      description: 页码，从 1 开始
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    SizeParam:
+      name: size
+      in: query
+      required: false
+      description: 每页条数，上限 100
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  responses:
+    Unauthorized:
+      description: 未认证或令牌失效
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    Forbidden:
+      description: 无权限访问该资源（含数据范围越权）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+
+  schemas:
+    ErrorBody:
+      type: object
+      required: [code, message, traceId, timestamp]
+      properties:
+        code:
+          type: string
+          description: 业务错误码，格式 `<域前缀>_<4位数字>`
+          example: WARN_0422
+        message:
+          type: string
+        detail:
+          type: string
+          nullable: true
+        traceId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+
+    WarnRule:
+      type: object
+      required: [ruleId, ruleCode, ruleName, orgId, hazardType, warnLevel, isActive, conditionCount]
+      properties:
+        ruleId:
+          type: string
+          description: 字符串化的雪花 ID
+        ruleCode:
+          type: string
+          example: WRN-R-20261201-00001
+        ruleName:
+          type: string
+          example: 高温低湿火险
+        orgId:
+          type: string
+        hazardType:
+          type: string
+          enum: [FIRE, DROUGHT, PEST]
+        warnLevel:
+          type: string
+          enum: [GENERAL, MODERATE, SEVERE, CRITICAL]
+          description: 一般/较重/严重/特别严重（四值固定）
+        isActive:
+          type: boolean
+        description:
+          type: string
+          nullable: true
+        conditionCount:
+          type: integer
+          minimum: 0
+        conditionText:
+          type: string
+          nullable: true
+          description: 条件的可读摘要，如「TEMP>=38.00℃ AND HUMIDITY<=20.00%」；机器判定只认条件明细表。
+
+    WarnRulePage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WarnRule'
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer
+
+    WarnRecord:
+      type: object
+      required: [warnId, warnCode, ruleId, regionId, orgId, triggeredAt,
+                 hazardType, warnLevel, handleStatus]
+      properties:
+        warnId:
+          type: string
+        warnCode:
+          type: string
+          example: WRN-20261201-00001
+        ruleId:
+          type: string
+        regionId:
+          type: string
+        regionName:
+          type: string
+        orgId:
+          type: string
+        triggeredAt:
+          type: string
+          format: date-time
+          description: 触发时刻（UTC，带 Z）
+        hazardType:
+          type: string
+          enum: [FIRE, DROUGHT, PEST]
+        warnLevel:
+          type: string
+          enum: [GENERAL, MODERATE, SEVERE, CRITICAL]
+        handleStatus:
+          type: string
+          enum: [PENDING, PROCESSING, CLOSED]
+        handlerId:
+          type: string
+          nullable: true
+        handlerName:
+          type: string
+          nullable: true
+        handledAt:
+          type: string
+          format: date-time
+          nullable: true
+        handleResult:
+          type: string
+          nullable: true
+        content:
+          type: string
+
+    WarnRecordPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WarnRecord'
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer
+
+    WarnRecordDetail:
+      allOf:
+        - $ref: '#/components/schemas/WarnRecord'
+        - type: object
+          required: [triggerSnapshot, notifyTotal, notifyAcked]
+          properties:
+            triggerSnapshot:
+              type: object
+              nullable: true
+              additionalProperties:
+                type: number
+              description: 触发时的实测值快照，如 {"TEMP":39.2,"HUMIDITY":18.0}
+              example:
+                TEMP: 39.2
+                HUMIDITY: 18.0
+            notifyTotal:
+              type: integer
+              minimum: 0
+            notifyAcked:
+              type: integer
+              minimum: 0
+            ackRatePct:
+              type: number
+              nullable: true
+              description: 确认率（0–100），无通知时为 null
+
+    WarnHandleRequest:
+      type: object
+      required: [handleStatus, handlerId]
+      properties:
+        handleStatus:
+          type: string
+          enum: [PROCESSING, CLOSED]
+        handlerId:
+          type: string
+          description: 处理人 ID；必须是触发时刻该区域负责人之一
+        handleResult:
+          type: string
+          maxLength: 255
+          nullable: true
+          description: 结案时必填
+
+    WarnNotification:
+      type: object
+      required: [notifyId, warnId, personId, personName, channel, recvStatus]
+      properties:
+        notifyId:
+          type: string
+        warnId:
+          type: string
+        personId:
+          type: string
+        personName:
+          type: string
+        channel:
+          type: string
+          enum: [SMS, SYSTEM]
+        recvStatus:
+          type: string
+          enum: [PENDING, SENT, ACKED, FAILED]
+        sentAt:
+          type: string
+          format: date-time
+          nullable: true
+        ackAt:
+          type: string
+          format: date-time
+          nullable: true
+        retryCount:
+          type: integer
+          minimum: 0
+
+    WarnNotificationList:
+      type: object
+      required: [items, totalNotify, ackedCount]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WarnNotification'
+        totalNotify:
+          type: integer
+        ackedCount:
+          type: integer
+
+    PublicReport:
+      type: object
+      required: [reportId, reportCode, orgId, reportType, description,
+                 reportStatus, createdAt]
+      properties:
+        reportId:
+          type: string
+        reportCode:
+          type: string
+          example: PUB-20261201-00001
+        orgId:
+          type: string
+        reporterName:
+          type: string
+          nullable: true
+          description: 可为空（匿名提交）
+        reporterPhone:
+          type: string
+          nullable: true
+        regionId:
+          type: string
+          nullable: true
+        regionName:
+          type: string
+          nullable: true
+        longitude:
+          type: number
+          format: double
+          nullable: true
+        latitude:
+          type: number
+          format: double
+          nullable: true
+        reportType:
+          type: string
+          enum: [FIRE, PEST, ILLEGAL, OTHER]
+        description:
+          type: string
+          maxLength: 500
+        photoUrl:
+          type: string
+          nullable: true
+        reportStatus:
+          type: string
+          enum: [PENDING, ACCEPTED, REJECTED, CONVERTED]
+        convertedWarnId:
+          type: string
+          nullable: true
+        convertedWarnCode:
+          type: string
+          nullable: true
+        reviewedBy:
+          type: string
+          nullable: true
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        reviewNote:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    PublicReportCreateRequest:
+      type: object
+      required: [reportType, description]
+      properties:
+        reporterName:
+          type: string
+          maxLength: 32
+          nullable: true
+          description: 缺省即匿名
+        reporterPhone:
+          type: string
+          maxLength: 20
+          nullable: true
+        longitude:
+          type: number
+          format: double
+          nullable: true
+          description: 与 latitude 必须同时提供或同时缺省
+        latitude:
+          type: number
+          format: double
+          nullable: true
+        reportType:
+          type: string
+          enum: [FIRE, PEST, ILLEGAL, OTHER]
+        description:
+          type: string
+          maxLength: 500
+        photoUrl:
+          type: string
+          nullable: true
+
+    PublicReportPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicReport'
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer
