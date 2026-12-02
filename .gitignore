@@ -59,3 +59,8 @@ logs/
 # ---- Python ----
 __pycache__/
 *.pyc
+
+# ---- 前端 ----
+*.tsbuildinfo
+.vite/
+.env.local
