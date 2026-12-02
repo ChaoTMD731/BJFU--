@@ -19,7 +19,12 @@
 
 # 环境监测域（成员2）
 /db/migrations/V01*__*.sql                      @Subaru-awc
-/db/testdata/                                   @Subaru-awc @ChaoTMD731
+# 测试数据按域归属（泛规则在前，具体子目录在后，GitHub 以最后匹配为准）
+/db/testdata/                                   @ChaoTMD731
+/db/testdata/env/                               @Subaru-awc
+/db/testdata/warn/                              @zkm0409
+/db/testdata/res/                               @ChaoTMD731
+/db/testdata/ops/                               @Ctrl-Ss-Cat
 /docs/api/paths/env.yaml                        @Subaru-awc
 
 # 灾害预警域（成员3）
