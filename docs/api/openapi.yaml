@@ -29,6 +29,8 @@ tags:
     description: 运维与健康检查
   - name: env
     description: 环境监测（监测数据查询）
+  - name: rpt
+    description: 统计分析（报表模板与生成记录）
   - name: res
     description: 资源管理（资源台账、区域存量、类型汇总、变动明细）
   - name: warn
@@ -466,6 +468,77 @@ paths:
 
   /api/v1/warn/public-reports:
     $ref: './paths/warn.yaml#/paths/~1api~1v1~1warn~1public-reports'
+
+  /api/v1/rpt/templates:
+    get:
+      tags: [rpt]
+      summary: 报表模板列表（按组织范围过滤）
+      operationId: listRptTemplates
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: statMetric
+          in: query
+          required: false
+          description: 统计指标过滤
+          schema:
+            type: string
+            enum: [RES_STOCK, ENV_DAILY, WARN_COUNT, DEVICE_ONLINE]
+        - name: activeOnly
+          in: query
+          required: false
+          description: 是否只返回启用模板（默认 true）
+          schema:
+            type: boolean
+            default: true
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: 模板分页结果
+          content:
+            application/json:
+              schema:
+                $ref: './paths/rpt.yaml#/components/schemas/RptTemplatePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/rpt/reports:
+    get:
+      tags: [rpt]
+      summary: 报表生成记录（周期为半开区间 [from, to)）
+      operationId: listRptReports
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: templateId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: 生成记录分页结果
+          content:
+            application/json:
+              schema:
+                $ref: './paths/rpt.yaml#/components/schemas/RptReportPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
 components:
   securitySchemes:

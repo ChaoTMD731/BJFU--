@@ -1,0 +1,100 @@
+# 统计分析域 DTO 模型（V050）
+# 路径在 docs/api/openapi.yaml 的 /api/v1/rpt/* 中登记，通过 external $ref 引用本文件 DTO。
+# 通用约定见 docs/api/conventions.md；错误码：RPT_0001 / RPT_0404。
+components:
+  schemas:
+    RptTemplateItem:
+      type: object
+      required: [templateId, templateCode, templateName, orgId, statDimension, statMetric, periodType, isActive]
+      properties:
+        templateId:
+          type: string
+          description: 字符串化的雪花 ID
+        templateCode:
+          type: string
+          example: RPT-20261202-00001
+        templateName:
+          type: string
+          example: 松山监测日均日报
+        orgId:
+          type: string
+        statDimension:
+          type: string
+          enum: [REGION, TYPE, TIME, DEVICE]
+        statMetric:
+          type: string
+          enum: [RES_STOCK, ENV_DAILY, WARN_COUNT, DEVICE_ONLINE]
+        periodType:
+          type: string
+          enum: [DAILY, WEEKLY, MONTHLY]
+        isActive:
+          type: boolean
+
+    RptTemplatePage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RptTemplateItem'
+        total:
+          type: integer
+          example: 4
+        page:
+          type: integer
+          example: 1
+        size:
+          type: integer
+          example: 20
+
+    RptReportItem:
+      type: object
+      required: [reportId, templateId, templateName, orgId, periodStart, periodEnd, triggerMode, filePath, rowCount, reportStatus]
+      properties:
+        reportId:
+          type: string
+        templateId:
+          type: string
+        templateName:
+          type: string
+        orgId:
+          type: string
+        periodStart:
+          type: string
+          format: date-time
+          description: 统计周期起点（UTC，含）
+        periodEnd:
+          type: string
+          format: date-time
+          description: 统计周期终点（UTC，不含）
+        triggerMode:
+          type: string
+          enum: [AUTO, MANUAL]
+        filePath:
+          type: string
+          example: data/reports/9101_20240101_20240201.csv
+        rowCount:
+          type: integer
+          example: 62
+        reportStatus:
+          type: string
+          enum: [GENERATED, FAILED, EXPIRED]
+
+    RptReportPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RptReportItem'
+        total:
+          type: integer
+          example: 4
+        page:
+          type: integer
+          example: 1
+        size:
+          type: integer
+          example: 20
