@@ -31,6 +31,8 @@ tags:
     description: 环境监测（监测数据查询）
   - name: res
     description: 资源管理（资源台账、区域存量、类型汇总、变动明细）
+  - name: warn
+    description: 灾害预警（规则、预警记录、通知、公众反馈）
 
 paths:
   /actuator/health:
@@ -429,6 +431,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/warn/rules:
+    $ref: './paths/warn.yaml#/paths/~1api~1v1~1warn~1rules'
+
+  /api/v1/warn/records:
+    $ref: './paths/warn.yaml#/paths/~1api~1v1~1warn~1records'
+
+  /api/v1/warn/records/{warnId}:
+    $ref: './paths/warn.yaml#/paths/~1api~1v1~1warn~1records~1{warnId}'
+
+  /api/v1/warn/records/{warnId}/handle:
+    $ref: './paths/warn.yaml#/paths/~1api~1v1~1warn~1records~1{warnId}~1handle'
+
+  /api/v1/warn/records/{warnId}/notifications:
+    $ref: './paths/warn.yaml#/paths/~1api~1v1~1warn~1records~1{warnId}~1notifications'
+
+  /api/v1/warn/public-reports:
+    $ref: './paths/warn.yaml#/paths/~1api~1v1~1warn~1public-reports'
 
 components:
   securitySchemes:
