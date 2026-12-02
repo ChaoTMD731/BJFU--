@@ -6,11 +6,16 @@
 
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP VIEW IF EXISTS v_res_change_detail;
+DROP VIEW IF EXISTS v_res_type_summary;
+DROP VIEW IF EXISTS v_res_region_stock;
 DROP VIEW IF EXISTS v_sensor_region;
 DROP VIEW IF EXISTS v_person_current_regions;
 DROP VIEW IF EXISTS v_region_current_owner;
 DROP VIEW IF EXISTS v_device_current_deploy;
 
+DROP TABLE IF EXISTS res_resource_change;
+DROP TABLE IF EXISTS res_resource;
 DROP TABLE IF EXISTS platform_audit_log;
 DROP TABLE IF EXISTS platform_account_role;
 DROP TABLE IF EXISTS platform_account;
@@ -26,4 +31,4 @@ DROP TABLE IF EXISTS core_org;
 
 SET FOREIGN_KEY_CHECKS = 1;
 
-SELECT '已重置：所有 core_*/platform_* 表与视图已删除' AS status;
+SELECT '已重置：所有 core_*/platform_*/res_* 表与视图已删除' AS status;
