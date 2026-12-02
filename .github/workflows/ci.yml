@@ -220,6 +220,34 @@ jobs:
           test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM warn_rule WHERE rule_id >= 9900")" -eq 0
           test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM public_report WHERE report_id >= 9900")" -eq 0
 
+      - name: 统计分析域测试数据与生成过程验证
+        run: |
+          set -euo pipefail
+          mysql -h127.0.0.1 -uroot lincao < db/testdata/rpt/01_rpt_testdata.sql
+          mysql -h127.0.0.1 -uroot lincao < db/testdata/rpt/01_rpt_testdata.sql
+          T=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM rpt_report_template")
+          G=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM rpt_template_grant")
+          R=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM rpt_report")
+          echo "template=$T grant=$G report=$R"
+          test "$T" -eq 5
+          test "$G" -eq 7
+          test "$R" -eq 4
+
+          echo "--- 生成过程：首次 CREATED，重复 EXISTS"
+          mysql -h127.0.0.1 -uroot -N -B lincao -e "CALL sp_rpt_generate(930001, 9101, '2025-01-01 00:00:00','2025-02-01 00:00:00','AUTO', NULL, @r); SELECT @r;"
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "CALL sp_rpt_generate(930002, 9101, '2025-01-01 00:00:00','2025-02-01 00:00:00','AUTO', NULL, @r); SELECT @r;" | tail -1)" = "EXISTS"
+
+          echo "--- 视图可用"
+          for v in v_rpt_env_daily v_rpt_res_stock v_rpt_warn_by_region v_rpt_device_online v_rpt_active_template; do
+            mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM $v" > /dev/null
+          done
+
+          echo "--- 脏数据：10 条期望全部报错"
+          ERRS=$(mysql --force -h127.0.0.1 -uroot lincao < db/testdata/rpt/02_rpt_dirty_cases.sql 2>&1 | grep -c '^ERROR' || true)
+          echo "dirty errors=$ERRS"
+          test "$ERRS" -ge 10
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM rpt_report_template")" -eq 5
+
   build:
     name: 后端编译与测试
     runs-on: ubuntu-latest
