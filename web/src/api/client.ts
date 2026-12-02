@@ -1,77 +1,85 @@
 import { clearSession, getToken } from '../auth';
-
-/** 后端基址：开发期走 Vite 代理（空串=同源），部署时用 VITE_API_BASE 覆盖。 */
-const BASE = import.meta.env.VITE_API_BASE ?? '';
+import type { AccountProfile } from '../auth';
+import type {
+  LoginResponse,
+  MonitorData,
+  ManagedAccount,
+  ReportContent,
+  PageResult,
+  Region,
+  RptReport,
+  RptTemplate,
+} from './types';
 
 export class ApiError extends Error {
   constructor(
-    public readonly status: number,
-    public readonly code: string,
+    public status: number,
+    public code: string,
     message: string,
+    public traceId?: string,
   ) {
     super(message);
   }
 }
 
-/** 未登录回调：401 时由 App 注册，用于跳回登录页。 */
-let onUnauthorized: (() => void) | null = null;
-export function setUnauthorizedHandler(fn: () => void): void {
-  onUnauthorized = fn;
+type Filters = Record<string, string | number | boolean | undefined>;
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  authenticated = true,
+): Promise<T> {
+  const headers = new Headers({ Accept: 'application/json' });
+  const token = authenticated ? getToken() : null;
+  if (token) headers.set('Authorization', 'Bearer ' + token);
+  if (options.body) headers.set('Content-Type', 'application/json');
+  const response = await fetch((import.meta.env.VITE_API_BASE ?? '') + '/api/v1/' + path, {
+    ...options,
+    headers,
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    if (response.status === 401 && token && token === getToken() && !options.signal?.aborted)
+      clearSession();
+    throw new ApiError(
+      response.status,
+      body.code ?? String(response.status),
+      body.message ?? '服务暂时不可用',
+      body.traceId,
+    );
+  }
+  return response.json();
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set('Accept', 'application/json');
-  const token = getToken();
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+function list<T>(path: string, filters: Filters, signal: AbortSignal) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== '') query.set(key, String(value));
   }
-  if (init.body) {
-    headers.set('Content-Type', 'application/json');
-  }
-
-  const resp = await fetch(`${BASE}${path}`, { ...init, headers });
-  if (resp.status === 401) {
-    clearSession();
-    onUnauthorized?.();
-    throw new ApiError(401, 'COMMON_0401', '登录已过期，请重新登录');
-  }
-  if (!resp.ok) {
-    let code = `COMMON_0${resp.status}`;
-    let message = `请求失败（${resp.status}）`;
-    try {
-      const body = await resp.json();
-      code = body.code ?? code;
-      message = body.message ?? message;
-    } catch {
-      /* 非 JSON 错误体，保留默认提示 */
-    }
-    throw new ApiError(resp.status, code, message);
-  }
-  return (await resp.json()) as T;
+  return request<PageResult<T>>(path + '?' + query, { signal });
 }
-
 export const api = {
   login: (accountName: string, password: string) =>
-    request<import('./types').LoginResponse>('/api/v1/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ accountName, password }),
+    request<LoginResponse>(
+      'auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ accountName, password }),
+      },
+      false,
+    ),
+  me: (signal: AbortSignal) => request<AccountProfile>('auth/me', { signal }),
+  regions: (q: Filters, s: AbortSignal) => list<Region>('core/regions', q, s),
+  monitor: (q: Filters, s: AbortSignal) => list<MonitorData>('env/monitor-data', q, s),
+  templates: (q: Filters, s: AbortSignal) => list<RptTemplate>('rpt/templates', q, s),
+  accounts: (q: Filters, s: AbortSignal) => list<ManagedAccount>('platform/accounts', q, s),
+  accountStatus: (id: string, active: boolean) =>
+    request<ManagedAccount>('platform/accounts/' + encodeURIComponent(id) + '/status', {
+      method: 'PUT',
+      body: JSON.stringify({ active }),
     }),
-  me: () => request<import('../auth').AccountProfile>('/api/v1/auth/me'),
-  regions: (size = 20) =>
-    request<import('./types').PageResult<import('./types').Region>>(
-      `/api/v1/core/regions?size=${size}`,
-    ),
-  monitor: (sensorId: string, size = 20) =>
-    request<import('./types').PageResult<import('./types').MonitorData>>(
-      `/api/v1/env/monitor-data?sensorId=${encodeURIComponent(sensorId)}&size=${size}`,
-    ),
-  rptTemplates: (size = 20) =>
-    request<import('./types').PageResult<import('./types').RptTemplate>>(
-      `/api/v1/rpt/templates?size=${size}`,
-    ),
-  rptReports: (size = 20) =>
-    request<import('./types').PageResult<import('./types').RptReport>>(
-      `/api/v1/rpt/reports?size=${size}`,
-    ),
+  reportContent: (id: string, page: number, signal: AbortSignal) =>
+    request<ReportContent>('rpt/reports/' + encodeURIComponent(id) + '/content?page=' + page, {
+      signal,
+    }),
+  reports: (q: Filters, s: AbortSignal) => list<RptReport>('rpt/reports', q, s),
 };

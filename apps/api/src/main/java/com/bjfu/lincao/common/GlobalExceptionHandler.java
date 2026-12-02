@@ -28,6 +28,11 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.UNAUTHORIZED, "COMMON_0401", ex.getMessage());
     }
 
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity<ErrorBody> handleBusiness(BusinessException ex) {
+        return build(ex.status, ex.code, ex.getMessage());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorBody> handleOther(Exception ex) {
         // 不外泄堆栈，但必须留日志，否则线上只能看到"服务内部错误"

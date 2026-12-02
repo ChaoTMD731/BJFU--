@@ -1,51 +1,141 @@
-import { useEffect, useState } from 'react';
-import { Alert, Table, Tag, Typography } from 'antd';
-import { api, ApiError } from '../api/client';
-import type { Region } from '../api/types';
+import { useCallback } from 'react';
+import { Button, Input, Table } from 'antd';
+import RegionMap from '../visuals/RegionMap';
+import { api } from '../api/client';
+import { go, href, type Params } from '../navigation';
+import { Heading, Pager, Result, pagination, readFilters, tableLocale, useQuery } from '../query';
 
-export default function Regions() {
-  const [rows, setRows] = useState<Region[]>([]);
-  const [total, setTotal] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    api
-      .regions(50)
-      .then((page) => {
-        setRows(page.items);
-        setTotal(page.total);
-      })
-      .catch((e) => setError(e instanceof ApiError ? e.message : '加载失败'))
-      .finally(() => setLoading(false));
-  }, []);
-
+export default function Regions({ params, ranger }: { params: Params; ranger: boolean }) {
+  const { page, size } = pagination(params);
+  const { keyword, regionType } = params;
+  const state = useQuery(
+    useCallback(
+      async (signal) => {
+        const read = (p:number) => api.regions({keyword,regionType,page:p,size},signal);
+        const first = await read(page);
+        if (!params.focus || params.page || params.layout === 'list' || first.items.some(r=>r.regionId===params.focus)) return first;
+        for (let p=2;p<=Math.ceil(first.total/size);p++) {
+          const next=await read(p);
+          if(next.items.some(r=>r.regionId===params.focus)) return next;
+        }
+        return first;
+      },
+      [keyword, regionType, page, size, params.focus,params.page,params.layout],
+    ),
+  );
   return (
-    <div>
-      <Typography.Title level={4}>区域列表</Typography.Title>
-      <Typography.Paragraph type="secondary">
-        共 {total} 条。此处只显示当前登录账号组织范围内的区域（管理员 4 条，护林员 2 条）。
-      </Typography.Paragraph>
-      {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}
-      <Table<Region>
-        rowKey="regionId"
-        loading={loading}
-        dataSource={rows}
-        pagination={false}
-        columns={[
-          { title: '区域编号', dataIndex: 'regionId', width: 120 },
-          { title: '名称', dataIndex: 'regionName' },
-          {
-            title: '类型',
-            dataIndex: 'regionType',
-            width: 100,
-            render: (v: string) => <Tag color={v === 'FOREST' ? 'green' : 'gold'}>{v}</Tag>,
-          },
-          { title: '所属组织', dataIndex: 'orgId', width: 110 },
-          { title: '经度', dataIndex: 'longitude', width: 110 },
-          { title: '纬度', dataIndex: 'latitude', width: 110 },
-        ]}
-      />
-    </div>
+    <>
+      <Heading title={ranger ? '我的管护片区' : '管护片区'}>
+        {ranger
+          ? '选择可管护的片区，查看当地的环境采样记录。'
+          : '通过地图或明细查找管护片区，查看当地的环境采样。'}
+      </Heading>
+      <nav className="tabs" aria-label="片区展示方式">
+        <a
+          href={href('regions', { ...params, layout: 'map' })}
+          aria-current={params.layout !== 'list' ? 'page' : undefined}
+        >
+          地形地图
+        </a>
+        <a
+          href={href('regions', { ...params, layout: 'list' })}
+          aria-current={params.layout === 'list' ? 'page' : undefined}
+        >
+          片区明细
+        </a>
+      </nav>
+      <form
+        className="filters"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const q = readFilters(e.currentTarget);
+          if (q) go('regions', { ...q, layout: params.layout ?? 'map' });
+        }}
+      >
+        <label>
+          区域名称
+          <Input
+            placeholder="请输入区域名称"
+            name="keyword"
+            defaultValue={keyword}
+            maxLength={64}
+          />
+        </label>
+        <label>
+          区域类型
+          <select name="regionType" defaultValue={regionType}>
+            <option value="">全部</option>
+            <option value="FOREST">林地</option>
+            <option value="GRASS">草地</option>
+          </select>
+        </label>
+        <Button type="primary" htmlType="submit">
+          查询
+        </Button>
+        <Button htmlType="reset" onClick={() => go('regions')}>
+          重置
+        </Button>
+      </form>
+      <Result state={state}>
+        {(data) => (
+          <>
+            {params.layout !== 'list' ? (
+              <RegionMap regions={data.items} focus={params.focus} />
+            ) : (
+              <Table
+                dataSource={data.items}
+                rowKey="regionId"
+                locale={tableLocale}
+                pagination={false}
+                scroll={{ x: 800 }}
+                columns={[
+                  {
+                    title: '管护片区',
+                    render: (_, r) => (
+                      <>
+                        <strong>
+                          <a href={href('monitor', { regionId: r.regionId })}>{r.regionName}</a>
+                        </strong>
+                        {!ranger && <small>{r.regionCode}</small>}
+                      </>
+                    ),
+                  },
+                  {
+                    title: '类型',
+                    render: (_, r) => (
+                      <span className={'chip ' + (r.regionType === 'GRASS' ? 'ochre' : '')}>
+                        {{ FOREST: '林地', GRASS: '草地' }[r.regionType] ?? '未知'}
+                      </span>
+                    ),
+                  },
+
+                  {
+                    title: '经纬度',
+                    render: (_, r) => (
+                      <div className="coords">
+                        经度 {r.longitude}°<br />
+                        纬度 {r.latitude}°
+                      </div>
+                    ),
+                  },
+                  {
+                    title: '状态',
+                    render: (_, r) =>
+                      r.isActive === undefined ? '未知' : r.isActive ? '启用' : '停用',
+                  },
+                  {
+                    title: '操作',
+                    render: (_, r) => (
+                      <a href={href('monitor', { regionId: r.regionId })}>查看监测 →</a>
+                    ),
+                  },
+                ]}
+              />
+            )}
+            <Pager view="regions" params={{...params,page:String(data.page)}} total={data.total} />
+          </>
+        )}
+      </Result>
+    </>
   );
 }

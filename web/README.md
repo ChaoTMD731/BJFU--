@@ -5,6 +5,8 @@
 
 > 详细交接包（接口样本、任务清单、验收标准、启动提示词）见 `docs/web/前端交接说明.md`。
 
+当前成果、数据库升级步骤与后端优先事项见[阶段交接](../docs/web/handoff.md)。
+
 ## 1 快速开始
 
 ```bash
@@ -30,26 +32,24 @@ java -Duser.timezone=UTC -jar apps/api/target/lincao-api-0.1.0.jar
 | `wangRanger` | RANGER | `/1/2/` | 只有 2 个区域 |
 | `dataAdmin` | DATA_ADMIN | `/1/` | 全部 |
 
-## 2 已完成（骨架）
+## 2 工作台
 
-| 文件 | 作用 |
+| 页面 | 使用方式 |
 | --- | --- |
-| `src/api/client.ts` | fetch 封装：Bearer 注入、401 清登录态并回调、统一错误体解析 |
-| `src/api/types.ts` | 与 openapi 契约一致的 DTO 类型 |
-| `src/auth.ts` | token 与账号画像的 localStorage 读写 |
-| `src/pages/Login.tsx` | 登录页（含错误提示） |
-| `src/pages/Regions.tsx` | 区域列表（表格） |
-| `src/pages/Monitor.tsx` | 监测数据（按传感器查询 + 表格） |
-| `src/pages/Reports.tsx` | 报表模板 + 生成记录 |
-| `src/App.tsx` | 登录态切换 + 顶栏导航 + 页面路由 |
+| 登录 | 登录后通过 `/auth/me` 获取画像。刷新恢复会话，受保护请求返回 401 时重新登录。 |
+| 账号管理 | 系统管理员的默认首页。可查看账号及其单位、角色，确认后停用或启用普通账号。 |
+| 管护片区 | 按名称和类型查询、分页。点击区域名称或“查看监测”进入对应区域。 |
+| 环境监测 | 按片区名称或传感器查询。未指定起止时间时，按所选数据的最新采样查询 24 小时。趋势按传感器分别绘制；查询最多 300 条时覆盖整个时段，超过时使用当前页。明细倒序排列。时间输入和显示均为 UTC。 |
+| 统计报表 | 数据管理员的默认首页。按名称查找各期报告。获授权的已生成报告可阅读归档正文或按期重算的结果。 |
 
-## 3 待办（后续接手者从这里继续）
+`api/client.ts` 统一处理业务请求、Bearer、服务端错误与跟踪编号。`query.tsx` 负责加载、取消、重试和分页。`navigation.ts` 将已提交的筛选条件保存在地址片段中，支持刷新和浏览器返回。
 
-1. **监测数据曲线**：用 `@ant-design/plots` 或 `echarts` 画 24h 温度/湿度曲线（新增依赖需在 PR 说明）。
-2. **区域筛选与分页**：目前固定取 50 条，需接 `page/size/regionType/keyword` 参数。
-3. **报表下载**：`rpt_report.file_path` 转成下载链接（后端暂无文件服务，需先定方案）。
-4. **错误边界与加载骨架**：目前只有 Alert + Table loading。
-5. **Electron 壳**：`apps/desktop/` 仍是 `.gitkeep`，主进程作 BFF 的方案见 `docs/adr/`。
+主操作使用北林绿 `#006335`，导航使用辅助深绿 `#014631`。登录封面是以林冠和树干为主题的新绘图形。视觉参考见[北京林业大学标准色规范](https://vi.bjfu.edu.cn/contents/content2.html)与[辅助图形规范](https://vi.bjfu.edu.cn/contents/content4.html)。
+
+## 3 仍待对接
+
+- 对外下载仍待文件服务对接，当前提供在线阅读。
+- Electron 主进程 BFF 见 `docs/adr/0004-electron-bff.md`。
 
 ## 4 约束（PR 会被打回的红线）
 
@@ -58,3 +58,24 @@ java -Duser.timezone=UTC -jar apps/api/target/lincao-api-0.1.0.jar
 - 不硬编码后端地址：用 `VITE_API_BASE`（默认走 Vite 代理）。
 - 不把 token 打到 URL 或日志里。
 - 新增第三方依赖必须在 PR 描述里写明理由（AGENTS.md §5）。
+
+## 地形图、趋势与下一版空间接口
+
+片区页从当前筛选页的区域记录生成参考点，可切换地图与明细，并从地图进入监测。松山底图随前端离线分发，叠加坐标使用经纬度线性映射并按图幅中纬度调整东西比例。项目里的片区点是课程示意中心。未知设备坐标保持为空。
+
+底图取自 [Copernicus GLO-30 数据集](https://registry.opendata.aws/copernicus-dem/)，原始瓦片为 [N40 E115 GeoTIFF](https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N40_00_E115_00_DEM/Copernicus_DSM_COG_10_N40_00_E115_00_DEM.tif)。离线制作工具 `web/scripts/build_terrain.py` 读取原始瓦片，按 WGS84 点栅格定位、裁切、计算晕渲和 100 米等高线，输出 WebP 和配准范围。运行时仅加载本地图像。地图“点位含义与底图来源”中保留完整署名。
+
+从“叠加本地片区边界”预览最多 2 MiB 的 WGS84 GeoJSON FeatureCollection。每个 Feature 使用 Polygon 或 MultiPolygon，properties.regionId 与区域接口返回的字符串 ID 一致。前端仅显示当前页可见片区的边界；预览不会上传或持久化。GeoJSON 的坐标顺序为经度、纬度。
+
+监测页可切换以最新采样为锚点的 24 / 72 小时，也可自选 UTC 半开时段。趋势按传感器分别展示，滑块可读取单次采样；统计值只计有效记录。区间至多 300 条时读取整段，超过时明确标记为当前页。已知温度、湿度来自演示测点 404、405，其他传感器使用原始数值。
+
+### 建议后端提供的数据（待协定）
+
+| 优先级 | 归属与交付内容 | 前端用途与验收 |
+| --- | --- | --- |
+| P0 | core 提供片区几何，按 regionId 关联，注明 CRS、几何来源、精度、版本和有效时间。提供一个 WGS84 GeoJSON 样本，含有洞的 Polygon 或 MultiPolygon。 | 地图按真实范围高亮选区。组织范围由服务端裁剪；允许几何为空。 |
+| P0 | core 提供时点部署查询，返回字符串 sensorId、deviceId、regionId，设备和测点名称、指标、单位、经纬度、坐标来源、部署起止 UTC 时间。明确现场实测位置、虚拟气象格点和仅知片区三种情况。 | 按片区及 asOf 查询，按 [startAt,endAt) 还原归属。未定位设备列在片区清单，虚拟点使用独立图例。 |
+| P1 | env 提供按片区、测点、来源、时段和桶粒度聚合的趋势，返回每桶有效数、均值、最小和最大值、缺测情况。 | 月、季曲线与分页明细独立；缺测留空，单位或来源不同分开展示。 |
+| P2 | 如需多保护区或多级缩放，发布版本化地形资源清单，附图幅、坐标系、分辨率、许可、署名及本地缓存规则。 | 客户端按图幅加载离线包或瓦片；底图更新后仍可正确叠加业务点。 |
+
+预警、资源和运维以后可用同一份 regionId 做图层关联。首先各提供一个可授权读取的片区样本及发生时间，例如预警位置精度、资源地块边界、运维设备的部署时点。未上线的图层无需先占导航入口。

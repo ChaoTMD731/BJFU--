@@ -20,6 +20,6 @@ public final class RptDtos {
     public record ReportItem(String reportId, String templateId, String templateName,
                              String orgId, String periodStart, String periodEnd,
                              String triggerMode, String filePath, Integer rowCount,
-                             String reportStatus) {
+                             String reportStatus, Boolean canRead) {
     }
 }

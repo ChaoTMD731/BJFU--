@@ -35,12 +35,12 @@ public class JwtService {
         }
     }
 
-    public record Payload(String sub, long org, String path, List<String> roles, long iat, long exp) {
+    public record Payload(String sub, long org, String path, List<String> roles, long iat, long exp, long ver) {
     }
 
-    public String issue(String accountId, long orgId, String orgPath, List<String> roles) {
+    public String issue(String accountId, long orgId, String orgPath, List<String> roles, long version) {
         long now = Instant.now().getEpochSecond();
-        Payload payload = new Payload(accountId, orgId, orgPath, roles, now, now + props.getTtlSeconds());
+        Payload payload = new Payload(accountId, orgId, orgPath, roles, now, now + props.getTtlSeconds(), version);
         String head = B64U.encodeToString("{\"alg\":\"HS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
         String body;
         try {

@@ -1,50 +1,60 @@
-import { useState } from 'react';
-import { Alert, Button, Card, Form, Input, Typography } from 'antd';
+import { useEffect, useState } from 'react';
+import { Alert, Button, Form, Input } from 'antd';
 import { api, ApiError } from '../api/client';
-import { saveSession, type AccountProfile } from '../auth';
-
-interface Props {
-  onSuccess: (account: AccountProfile) => void;
-}
-
-export default function Login({ onSuccess }: Props) {
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleSubmit = async (values: { accountName: string; password: string }) => {
-    setLoading(true);
-    setError(null);
+import { saveSession } from '../auth';
+export default function Login({ onSuccess }: { onSuccess: () => void }) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  useEffect(() => {
+    document.title = '登录 · 智慧林草系统';
+  }, []);
+  async function login({ accountName, password }: { accountName: string; password: string }) {
+    setBusy(true);
+    setError('');
     try {
-      const resp = await api.login(values.accountName, values.password);
-      saveSession(resp.token, resp.account);
-      onSuccess(resp.account);
+      const session = await api.login(accountName.trim(), password);
+      saveSession(session.token);
+      onSuccess();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '登录失败，请稍后重试');
+      setError(e instanceof ApiError ? e.message : '连接失败，请稍后再试');
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
-  };
-
+  }
   return (
-    <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 120 }}>
-      <Card style={{ width: 380 }}>
-        <Typography.Title level={4}>智慧林草系统</Typography.Title>
-        <Typography.Paragraph type="secondary">
-          演示账号：admin / wangRanger，口令均为 Passw0rd!
-        </Typography.Paragraph>
-        {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}
-        <Form layout="vertical" onFinish={handleSubmit} initialValues={{ accountName: 'admin' }}>
-          <Form.Item name="accountName" label="账号" rules={[{ required: true }]}>
-            <Input autoComplete="username" />
-          </Form.Item>
-          <Form.Item name="password" label="口令" rules={[{ required: true }]}>
-            <Input.Password autoComplete="current-password" />
-          </Form.Item>
-          <Button type="primary" htmlType="submit" block loading={loading}>
-            登录
-          </Button>
-        </Form>
-      </Card>
-    </div>
+    <>
+      <header className="mast">
+        <div className="bar">
+          <b className="brand">智慧林草系统</b>
+        </div>
+      </header>
+      <main className="login-layout">
+        <div className="cover" aria-hidden="true" />
+        <section className="login">
+          <h1>账号登录</h1>
+          <p>登录后查看管护区域、环境监测与统计报表。</p>
+          {error && <Alert type="error" message={error} showIcon />}
+          <Form layout="vertical" onFinish={login} requiredMark={false}>
+            <Form.Item
+              label="账号"
+              name="accountName"
+              rules={[{ required: true, whitespace: true, message: '请输入账号' }]}
+            >
+              <Input autoComplete="username" autoFocus />
+            </Form.Item>
+            <Form.Item
+              label="密码"
+              name="password"
+              rules={[{ required: true, message: '请输入密码' }]}
+            >
+              <Input.Password autoComplete="current-password" />
+            </Form.Item>
+            <Button type="primary" htmlType="submit" loading={busy} block>
+              登录
+            </Button>
+          </Form>
+        </section>
+      </main>
+    </>
   );
 }

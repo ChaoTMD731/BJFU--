@@ -1,0 +1,23 @@
+package com.bjfu.lincao.platform.web;
+
+import org.springframework.web.bind.annotation.*;
+import com.bjfu.lincao.common.PageResult;
+import com.bjfu.lincao.platform.dto.ManagedAccount;
+import com.bjfu.lincao.platform.service.AccountManagement;
+
+@RestController
+@RequestMapping("/api/v1/platform/accounts")
+public class AccountController {
+    private final AccountManagement management;
+    public AccountController(AccountManagement management) { this.management=management; }
+    public record ChangeStatus(Boolean active) {}
+    @GetMapping
+    public PageResult<ManagedAccount> accounts(@RequestParam(defaultValue="1") int page,
+                                               @RequestParam(defaultValue="20") int size) {
+        return management.list(page,size);
+    }
+    @PutMapping("/{accountId}/status")
+    public ManagedAccount status(@PathVariable String accountId,@RequestBody ChangeStatus body) {
+        return management.change(Long.parseLong(accountId),body.active());
+    }
+}

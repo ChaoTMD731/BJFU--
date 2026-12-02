@@ -41,7 +41,7 @@ public class RptService {
             throw new IllegalArgumentException("to 不能早于 from");
         }
         int offset = (page - 1) * size;
-        List<RptDtos.ReportItem> items = reportMapper.findPage(tid, fromTime, toTime, size, offset);
+        List<RptDtos.ReportItem> items = reportMapper.findPage(com.bjfu.lincao.common.security.UserContext.require().accountId(), tid, fromTime, toTime, size, offset);
         return PageResult.of(items, reportMapper.count(tid, fromTime, toTime), page, size);
     }
 

@@ -14,7 +14,7 @@ export interface Region {
   orgId: string;
   longitude: number;
   latitude: number;
-  areaHa: number | null;
+  areaHa?: number | null;
   isActive: boolean;
 }
 
@@ -49,9 +49,25 @@ export interface RptReport {
   triggerMode: 'AUTO' | 'MANUAL';
   filePath: string;
   rowCount: number;
+  canRead: boolean;
   reportStatus: 'GENERATED' | 'FAILED' | 'EXPIRED';
 }
 
+export interface ManagedAccount {
+  accountId: string;
+  accountName: string;
+  orgName: string;
+  roleCodes: string;
+  active: boolean;
+}
+export interface ReportContent {
+  source: 'ARCHIVE' | 'RECOMPUTED';
+  note: string;
+  columns: string[];
+  rows: (string | null)[][];
+  csv?: string;
+  hasNext: boolean;
+}
 export interface LoginResponse {
   token: string;
   tokenType: string;
