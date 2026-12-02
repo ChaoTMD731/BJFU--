@@ -169,6 +169,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorBody'
 
+  /api/v1/ops/devices/{deviceId}/status:
+    $ref: './paths/ops.yaml#/paths/~1api~1v1~1ops~1devices~1{deviceId}~1status'
+
+  /api/v1/ops/devices/offline:
+    $ref: './paths/ops.yaml#/paths/~1api~1v1~1ops~1devices~1offline'
+
+  /api/v1/ops/maintenances:
+    $ref: './paths/ops.yaml#/paths/~1api~1v1~1ops~1maintenances'
   /api/v1/res/resources:
     get:
       tags: [res]
