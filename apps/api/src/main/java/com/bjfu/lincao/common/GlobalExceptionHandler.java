@@ -22,9 +22,17 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "COMMON_0001", ex.getMessage());
     }
 
+    @ExceptionHandler(com.bjfu.lincao.common.security.UnauthenticatedException.class)
+    public ResponseEntity<ErrorBody> handleUnauthenticated(
+            com.bjfu.lincao.common.security.UnauthenticatedException ex) {
+        return build(HttpStatus.UNAUTHORIZED, "COMMON_0401", ex.getMessage());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorBody> handleOther(Exception ex) {
-        // 不外泄堆栈，只回可读信息
+        // 不外泄堆栈，但必须留日志，否则线上只能看到"服务内部错误"
+        org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class)
+                .error("未处理异常", ex);
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "COMMON_0500", "服务内部错误");
     }
 
