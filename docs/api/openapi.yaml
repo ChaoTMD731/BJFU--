@@ -211,7 +211,7 @@ paths:
       description: |
         按区域、类型、生长状态、编号/品种过滤。quantity 与 areaHa 互斥：
         TREE 只有 quantity（棵），GRASS 只有 areaHa（公顷），不可相加。
-        阶段一：只读接口暂与 core/env 一致未启用鉴权；JWT 接入后改回 bearerAuth。
+        需 Bearer 鉴权；组织范围由服务端 @DataScope 过滤。
       operationId: listResources
       security:
         - bearerAuth: []
@@ -325,7 +325,7 @@ paths:
       summary: 区域当前存量（树木/草地分列）
       description: |
         树木存量 treeQuantity（棵）与草地存量 grassAreaHa（公顷）分列，绝不相加。
-        无资源区域也返回 0。阶段一只读接口暂未启用鉴权。
+        无资源区域也返回 0。需 Bearer 鉴权。
       operationId: getResourceRegionStock
       security:
         - bearerAuth: []
@@ -361,7 +361,7 @@ paths:
       summary: 资源类型汇总（按组织/类型/生长状态）
       description: |
         TREE 行只填 totalQuantity（棵），GRASS 行只填 totalAreaHa（公顷），另一列为 null。
-        阶段一只读接口暂未启用鉴权。
+        需 Bearer 鉴权。
       operationId: getResourceTypeSummary
       security:
         - bearerAuth: []
@@ -402,8 +402,8 @@ paths:
       tags: [res]
       summary: 变动明细（append-only）
       description: |
-        按资源、类型、changeType/changeKind、时间区间过滤；时间区间为半开区间 [from, to)。
-        迁区记录 changeType=UPDATE、changeKind=MIGRATE。阶段一只读接口暂未启用鉴权。
+        按资源、区域（迁入区域）、类型、changeType/changeKind、时间区间过滤；时间区间为半开区间 [from, to)。
+        迁区记录 changeType=UPDATE、changeKind=MIGRATE。需 Bearer 鉴权。
       operationId: listResourceChanges
       security:
         - bearerAuth: []
@@ -411,6 +411,12 @@ paths:
         - name: resourceId
           in: query
           required: false
+          schema:
+            type: string
+        - name: regionId
+          in: query
+          required: false
+          description: 迁入区域 ID（region_after）
           schema:
             type: string
         - name: resourceType

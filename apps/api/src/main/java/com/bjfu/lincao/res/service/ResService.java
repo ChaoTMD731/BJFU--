@@ -47,7 +47,8 @@ public class ResService {
     }
 
     public PageResult<ResDtos.Change> changes(String resourceId, String regionId, String resourceType,
-                                              String changeType, String from, String to, int page, int size) {
+                                              String changeType, String changeKind,
+                                              String from, String to, int page, int size) {
         checkPage(page, size);
         Long rid = parseId(resourceId, "resourceId");
         Long gid = parseId(regionId, "regionId");
@@ -58,9 +59,9 @@ public class ResService {
         }
         int offset = (page - 1) * size;
         List<ResDtos.Change> items = mapper.changes(rid, gid, emptyToNull(resourceType),
-                emptyToNull(changeType), fromTime, toTime, size, offset);
+                emptyToNull(changeType), emptyToNull(changeKind), fromTime, toTime, size, offset);
         long total = mapper.countChanges(rid, gid, emptyToNull(resourceType),
-                emptyToNull(changeType), fromTime, toTime);
+                emptyToNull(changeType), emptyToNull(changeKind), fromTime, toTime);
         return PageResult.of(items, total, page, size);
     }
 

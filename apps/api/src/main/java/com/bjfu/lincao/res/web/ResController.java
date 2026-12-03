@@ -42,11 +42,12 @@ public class ResController {
             @RequestParam(required = false) String regionId,
             @RequestParam(required = false) String resourceType,
             @RequestParam(required = false) String changeType,
+            @RequestParam(required = false) String changeKind,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return service.changes(resourceId, regionId, resourceType, changeType, from, to, page, size);
+        return service.changes(resourceId, regionId, resourceType, changeType, changeKind, from, to, page, size);
     }
 
     @GetMapping("/statistics/region-stock")

@@ -158,6 +158,19 @@ public interface ResMapper {
                <if test='regionId != null'> AND c.region_after = #{regionId} </if>
                <if test='resourceType != null and resourceType != ""'> AND c.resource_type = #{resourceType} </if>
                <if test='changeType != null and changeType != ""'> AND c.change_type = #{changeType} </if>
+               <if test='changeKind != null and changeKind != ""'>
+                 <choose>
+                   <when test='changeKind == "MIGRATE"'>
+                     AND c.change_type = 'UPDATE' AND c.region_before &lt;&gt; c.region_after
+                   </when>
+                   <when test='changeKind == "STATUS_UPDATE"'>
+                     AND c.change_type = 'UPDATE' AND c.region_before = c.region_after
+                   </when>
+                   <otherwise>
+                     AND c.change_type = #{changeKind}
+                   </otherwise>
+                 </choose>
+               </if>
                <if test='from != null'> AND c.changed_at &gt;= #{from} </if>
                <if test='to != null'> AND c.changed_at &lt; #{to} </if>
              </where>
@@ -168,6 +181,7 @@ public interface ResMapper {
     List<ResDtos.Change> changes(@Param("resourceId") Long resourceId, @Param("regionId") Long regionId,
                                  @Param("resourceType") String resourceType,
                                  @Param("changeType") String changeType,
+                                 @Param("changeKind") String changeKind,
                                  @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
                                  @Param("size") int size, @Param("offset") int offset);
 
@@ -180,6 +194,19 @@ public interface ResMapper {
                <if test='regionId != null'> AND region_after = #{regionId} </if>
                <if test='resourceType != null and resourceType != ""'> AND resource_type = #{resourceType} </if>
                <if test='changeType != null and changeType != ""'> AND change_type = #{changeType} </if>
+               <if test='changeKind != null and changeKind != ""'>
+                 <choose>
+                   <when test='changeKind == "MIGRATE"'>
+                     AND change_type = 'UPDATE' AND region_before &lt;&gt; region_after
+                   </when>
+                   <when test='changeKind == "STATUS_UPDATE"'>
+                     AND change_type = 'UPDATE' AND region_before = region_after
+                   </when>
+                   <otherwise>
+                     AND change_type = #{changeKind}
+                   </otherwise>
+                 </choose>
+               </if>
                <if test='from != null'> AND changed_at &gt;= #{from} </if>
                <if test='to != null'> AND changed_at &lt; #{to} </if>
              </where>
@@ -188,5 +215,6 @@ public interface ResMapper {
     long countChanges(@Param("resourceId") Long resourceId, @Param("regionId") Long regionId,
                       @Param("resourceType") String resourceType,
                       @Param("changeType") String changeType,
+                      @Param("changeKind") String changeKind,
                       @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 }
