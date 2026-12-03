@@ -213,7 +213,8 @@ paths:
         TREE 只有 quantity（棵），GRASS 只有 areaHa（公顷），不可相加。
         阶段一：只读接口暂与 core/env 一致未启用鉴权；JWT 接入后改回 bearerAuth。
       operationId: listResources
-      security: []
+      security:
+        - bearerAuth: []
       parameters:
         - name: regionId
           in: query
@@ -326,7 +327,8 @@ paths:
         树木存量 treeQuantity（棵）与草地存量 grassAreaHa（公顷）分列，绝不相加。
         无资源区域也返回 0。阶段一只读接口暂未启用鉴权。
       operationId: getResourceRegionStock
-      security: []
+      security:
+        - bearerAuth: []
       parameters:
         - name: regionId
           in: query
@@ -361,7 +363,8 @@ paths:
         TREE 行只填 totalQuantity（棵），GRASS 行只填 totalAreaHa（公顷），另一列为 null。
         阶段一只读接口暂未启用鉴权。
       operationId: getResourceTypeSummary
-      security: []
+      security:
+        - bearerAuth: []
       parameters:
         - name: orgId
           in: query
@@ -402,7 +405,8 @@ paths:
         按资源、类型、changeType/changeKind、时间区间过滤；时间区间为半开区间 [from, to)。
         迁区记录 changeType=UPDATE、changeKind=MIGRATE。阶段一只读接口暂未启用鉴权。
       operationId: listResourceChanges
-      security: []
+      security:
+        - bearerAuth: []
       parameters:
         - name: resourceId
           in: query

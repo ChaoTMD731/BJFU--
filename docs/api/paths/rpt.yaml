@@ -110,7 +110,6 @@ components:
         rowCount:
           type: integer
           example: 62
-        canRead: {type: boolean, description: 当前账号是否拥有模板阅读授权}
         reportStatus:
           type: string
           enum: [GENERATED, FAILED, EXPIRED]
