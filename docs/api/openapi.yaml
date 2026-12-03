@@ -594,6 +594,129 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorBody'
 
+  /api/v1/core/regions/{regionId}/boundary:
+    get:
+      tags: [core]
+      summary: 片区边界（标准 GeoJSON Feature）
+      description: 坐标为 WGS84 经度/纬度顺序；示意数据 source=SCHEMATIC。
+      operationId: getRegionBoundary
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: regionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 当前有效边界
+          content:
+            application/json:
+              schema:
+                $ref: './paths/geo.yaml#/components/schemas/RegionBoundary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: 片区不存在、不在可见范围或没有边界（CORE_0404）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/core/devices:
+    get:
+      tags: [core]
+      summary: 设备目录（含 as-of 部署区间、坐标与传感器单位）
+      description: 坐标允许双空表示位置未知；virtual=true 表示虚拟气象格点。
+      operationId: listCoreDevices
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: regionId
+          in: query
+          required: false
+          schema: { type: string }
+        - name: sensorId
+          in: query
+          required: false
+          schema: { type: string }
+        - name: type
+          in: query
+          required: false
+          description: 设备类型过滤（SENSOR/CAMERA/ALARM）
+          schema: { type: string }
+        - name: asOf
+          in: query
+          required: false
+          description: 取某一时刻的部署与坐标（ISO-8601 UTC）
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: 设备列表（数组）
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './paths/geo.yaml#/components/schemas/CoreDevice'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/env/statistics:
+    get:
+      tags: [env]
+      summary: 监测统计（桶级聚合 + 覆盖信息）
+      description: |
+        按 region + sensor + metric + source 分序列；均值与极值只算 VALID；
+        expectedCnt/missingCnt 见统计分析契约 §3.3。半开区间 [from, to)。
+      operationId: envStatistics
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: regionId
+          in: query
+          required: false
+          schema: { type: string }
+        - name: sensorId
+          in: query
+          required: false
+          schema: { type: string }
+        - name: metricType
+          in: query
+          required: false
+          schema: { type: string, enum: [TEMP, HUMIDITY, SOIL, IMAGE] }
+        - name: sourceType
+          in: query
+          required: false
+          schema: { type: string, enum: [REAL_DEVICE, REANALYSIS, SIMULATED, MANUAL] }
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: bucket
+          in: query
+          required: false
+          schema: { type: string, enum: [hour, day], default: hour }
+      responses:
+        '200':
+          description: 统计结果
+          content:
+            application/json:
+              schema:
+                $ref: './paths/geo.yaml#/components/schemas/EnvStatisticsResponse'
+        '400':
+          description: 参数错误或桶数超过 2000（ENV_0422）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
 components:
   securitySchemes:
     bearerAuth:
