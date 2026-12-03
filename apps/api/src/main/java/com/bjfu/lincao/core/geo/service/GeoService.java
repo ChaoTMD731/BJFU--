@@ -35,7 +35,8 @@ public class GeoService {
             throw new BusinessException(HttpStatus.NOT_FOUND, "CORE_0404", "该片区没有可用边界");
         }
         return new GeoDtos.Boundary(row.getRegionId(), row.getVersion(), row.getLayer(), row.getSource(),
-                row.getPrecisionM(), row.getValidFrom(), row.getValidEnd(), parseGeoJson(row.getGeojson()));
+                row.getPrecisionM(), row.getValidFrom(), row.getValidEnd(),
+                toFeature(row, parseGeoJson(row.getGeojson())));
     }
 
     public List<GeoDtos.Device> devices(String regionId, String sensorId, String deviceType, String asOf) {
@@ -61,7 +62,30 @@ public class GeoService {
         return result;
     }
 
-    /** 把 ST_AsGeoJSON 的文本解析为 JSON 对象（契约要求 Feature 对象而非字符串）。 */
+    /** 组装标准 GeoJSON Feature：geometry + properties（契约要求 Feature，不是裸 geometry）。 */
+    private JsonNode toFeature(GeoMapper.BoundaryRow row, JsonNode geometry) {
+        if (geometry == null) {
+            return null;
+        }
+        com.fasterxml.jackson.databind.node.ObjectNode feature = objectMapper.createObjectNode();
+        feature.put("type", "Feature");
+        feature.set("geometry", geometry);
+        com.fasterxml.jackson.databind.node.ObjectNode props = feature.putObject("properties");
+        props.put("regionId", row.getRegionId());
+        props.put("version", row.getVersion());
+        props.put("layer", row.getLayer());
+        props.put("source", row.getSource());
+        if (row.getPrecisionM() != null) {
+            props.put("precisionM", row.getPrecisionM());
+        }
+        props.put("validFrom", row.getValidFrom());
+        if (row.getValidEnd() != null) {
+            props.put("validEnd", row.getValidEnd());
+        }
+        return feature;
+    }
+
+    /** 把 ST_AsGeoJSON 的文本解析为 JSON 对象。 */
     private JsonNode parseGeoJson(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;

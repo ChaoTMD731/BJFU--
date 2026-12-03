@@ -32,7 +32,8 @@ components:
           description: 为空表示当前有效
         geojson:
           type: object
-          description: 标准 GeoJSON Feature（坐标顺序 经度,纬度）
+          description: 标准 GeoJSON Feature（type=Feature，含 geometry 与 properties：regionId/version/layer/source/precisionM/validFrom）；坐标顺序（经度,纬度）
+          required: [type, geometry, properties]
           additionalProperties: true
 
     CoreSensor:
