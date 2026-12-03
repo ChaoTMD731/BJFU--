@@ -50,7 +50,7 @@ components:
 
     RptReportItem:
       type: object
-      required: [reportId, templateId, templateName, orgId, periodStart, periodEnd, triggerMode, filePath, rowCount, reportStatus, canRead, canDownload, fileState]
+      required: [reportId, templateId, templateName, orgId, periodStart, periodEnd, triggerMode, filePath, rowCount, reportStatus, canRead, canDownload, fileState, generatedAt]
       properties:
         reportId:
           type: string
@@ -90,6 +90,10 @@ components:
           type: string
           enum: [ARCHIVED, EXPIRED, MISSING, NONE]
           description: 归档可用 / 已过期 / 文件缺失 / 未生成
+        generatedAt:
+          type: string
+          format: date-time
+          description: 生成时间（UTC，以 Z 结尾）
 
     RptReportPage:
       type: object
