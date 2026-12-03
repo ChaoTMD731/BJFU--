@@ -15,7 +15,15 @@ async function choices<T>(
   }
   return options;
 }
-export function NamedFilter({ kind, value }: { kind: 'region' | 'template'; value?: string }) {
+export function NamedFilter({
+  kind,
+  value,
+  onChange,
+}: {
+  kind: 'region' | 'template';
+  value?: string;
+  onChange?: (value: string) => void;
+}) {
   const regions = kind === 'region';
   const field = regions ? 'regionId' : 'templateId';
   const state = useQuery(
@@ -40,7 +48,7 @@ export function NamedFilter({ kind, value }: { kind: 'region' | 'template'; valu
         {(items) => (
           <label>
             {regions ? '管护片区' : '报表名称'}
-            <select name={field} defaultValue={value ?? ''}>
+            <select name={field} defaultValue={value ?? ''} onChange={(e) => onChange?.(e.target.value)}>
               <option value="">{regions ? '全部可见片区' : '全部报表'}</option>
               {value && !items.some((item) => item.id === value) && (
                 <option value={value}>当前筛选项（已不可选）</option>

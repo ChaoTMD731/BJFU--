@@ -18,6 +18,76 @@ export interface Region {
   isActive: boolean;
 }
 
+export interface RegionBoundary {
+  regionId: string;
+  version: string;
+  layer: 'RESERVE' | 'SUBRESERVE';
+  source: 'OFFICIAL' | 'OSM' | 'SCHEMATIC';
+  precisionM: number | null;
+  validFrom: string;
+  validEnd?: string | null;
+  geojson: unknown;
+}
+
+export type MetricType = 'TEMP' | 'HUMIDITY' | 'SOIL' | 'IMAGE';
+export type SourceType = 'REAL_DEVICE' | 'REANALYSIS' | 'SIMULATED' | 'MANUAL';
+export type BucketSize = 'hour' | 'day';
+
+export interface CoreSensor {
+  sensorId: string;
+  sensorCode?: string;
+  metricType: MetricType;
+  unit?: string | null;
+  rangeMin?: number | null;
+  rangeMax?: number | null;
+}
+
+export interface CoreDevice {
+  deviceId: string;
+  deviceName: string;
+  deviceType: 'SENSOR' | 'CAMERA' | 'ALARM';
+  regionId: string;
+  deploymentId?: string | null;
+  startAt?: string | null;
+  endAt?: string | null;
+  longitude?: number | null;
+  latitude?: number | null;
+  coordinateSource: 'SURVEY' | 'SCHEMATIC' | 'SATELLITE' | 'UNKNOWN';
+  precisionM?: number | null;
+  virtual?: boolean;
+  sensors: CoreSensor[];
+}
+
+export interface EnvBucket {
+  bucketAt: string;
+  bucketEnd: string;
+  validCnt: number;
+  invalidCnt: number;
+  expectedCnt: number | null;
+  missingCnt: number | null;
+  avgValue?: number | null;
+  minValue?: number | null;
+  maxValue?: number | null;
+}
+
+export interface EnvSeries {
+  regionId: string;
+  sensorId: string;
+  metricType: string;
+  unit?: string | null;
+  sourceType: SourceType;
+  buckets: EnvBucket[];
+}
+
+export interface EnvStatistics {
+  coverage?: {
+    firstAt?: string | null;
+    lastAt?: string | null;
+    expectedIntervalSec?: number | null;
+  };
+  series: EnvSeries[];
+}
+
 export interface MonitorData {
   dataId: string;
   sensorId: string;
@@ -25,7 +95,7 @@ export interface MonitorData {
   collectAt: string;
   metricValue: number;
   dataStatus: 'VALID' | 'INVALID';
-  sourceType: 'REAL_DEVICE' | 'REANALYSIS' | 'SIMULATED' | 'MANUAL';
+  sourceType: SourceType;
 }
 
 export interface RptTemplate {
@@ -50,6 +120,10 @@ export interface RptReport {
   filePath: string;
   rowCount: number;
   canRead: boolean;
+  // 兼容尚未提供归档状态的旧构建。
+  canDownload?: boolean;
+  fileState?: 'ARCHIVED' | 'EXPIRED' | 'MISSING' | 'NONE';
+  generatedAt?: string;
   reportStatus: 'GENERATED' | 'FAILED' | 'EXPIRED';
 }
 

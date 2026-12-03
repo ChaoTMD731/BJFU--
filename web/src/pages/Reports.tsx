@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
-import { Button, Table } from 'antd';
+import { Button, Grid, Table } from 'antd';
 import { NamedFilter } from '../choices';
 import { ReportReader } from './ReportReader';
+import { ReportActions } from './ReportActions';
 import type { RptReport } from '../api/types';
 import { api } from '../api/client';
 import { go, href, type Params } from '../navigation';
@@ -116,10 +117,50 @@ function Templates({ params }: { params: Params }) {
     </>
   );
 }
+const reportStatuses = { GENERATED: '已生成', FAILED: '失败', EXPIRED: '已过期' };
+const reportTriggers = { AUTO: '自动', MANUAL: '手动' };
+
+function GeneratedTime({ value }: { value?: string }) {
+  if (!value) return null;
+  return (
+    <small>
+      生成于 <time dateTime={value}>{value.replace('T', ' ').replace(/Z$/, ' UTC')}</time>
+    </small>
+  );
+}
+
+function ReportCards({
+  reports,
+  open,
+}: {
+  reports: RptReport[];
+  open: (report: RptReport) => void;
+}) {
+  if (!reports.length) return tableLocale.emptyText;
+  return (
+    <div className="report-cards">
+      {reports.map((report) => (
+        <article className="report-card" key={report.reportId}>
+          <h2>{report.templateName}</h2>
+          <GeneratedTime value={report.generatedAt} />
+          <p>{reportStatuses[report.reportStatus]} · {report.rowCount} 行 · {reportTriggers[report.triggerMode]}</p>
+          <p className="report-card-period">
+            <span>统计周期（UTC）</span>
+            <time dateTime={report.periodStart}>{report.periodStart}</time>
+            <span>至 <time dateTime={report.periodEnd}>{report.periodEnd}</time>（不含）</span>
+          </p>
+          <ReportActions report={report} open={() => open(report)} />
+        </article>
+      ))}
+    </div>
+  );
+}
+
 function Records({ params }: { params: Params }) {
   const { page, size } = pagination(params);
   const { templateId, from, to } = params;
   const [selected, setSelected] = useState<RptReport>();
+  const compact = Grid.useBreakpoint().md === false;
   const state = useQuery(
     useCallback(
       (s) => api.reports({ templateId, from, to, page, size }, s),
@@ -148,58 +189,51 @@ function Records({ params }: { params: Params }) {
       <Result state={state}>
         {(data) => (
           <>
-            <Table
-              dataSource={data.items}
-              locale={tableLocale}
-              rowKey="reportId"
-              pagination={false}
-              scroll={{ x: 850 }}
-              columns={[
-                {
-                  title: '报表名称',
-                  render: (_, r) => (
-                    <>
-                      <strong>{r.templateName}</strong>
-                    </>
-                  ),
-                },
-                {
-                  title: '统计周期（UTC）',
-                  render: (_, r) => (
-                    <>
-                      {r.periodStart}
-                      <small>至 {r.periodEnd}（不含）</small>
-                    </>
-                  ),
-                },
-                { title: '行数', dataIndex: 'rowCount' },
-                {
-                  title: '触发方式',
-                  render: (_, r) => ({ AUTO: '自动', MANUAL: '手动' })[r.triggerMode] ?? '未知',
-                },
-                {
-                  title: '状态',
-                  render: (_, r) =>
-                    ({ GENERATED: '已生成', FAILED: '失败', EXPIRED: '已过期' })[r.reportStatus] ??
-                    '未知',
-                },
-                {
-                  title: '阅读报告',
-                  render: (_, r) =>
-                    r.reportStatus !== 'GENERATED' ? (
-                      r.reportStatus === 'EXPIRED' ? (
-                        '报告已过期'
-                      ) : (
-                        '未生成正文'
-                      )
-                    ) : r.canRead ? (
-                      <Button onClick={() => setSelected(r)}>查看正文</Button>
-                    ) : (
-                      '当前角色无阅读授权'
+            {compact ? (
+              <ReportCards reports={data.items} open={setSelected} />
+            ) : (
+              <Table
+                dataSource={data.items}
+                locale={tableLocale}
+                rowKey="reportId"
+                pagination={false}
+                scroll={{ x: 940 }}
+                columns={[
+                  {
+                    title: '报表名称',
+                    render: (_, r) => (
+                      <>
+                        <strong>{r.templateName}</strong>
+                        <GeneratedTime value={r.generatedAt} />
+                      </>
                     ),
-                },
-              ]}
-            />
+                  },
+                  {
+                    title: '统计周期（UTC）',
+                    render: (_, r) => (
+                      <>
+                        {r.periodStart}
+                        <small>至 {r.periodEnd}（不含）</small>
+                      </>
+                    ),
+                  },
+                  { title: '行数', dataIndex: 'rowCount' },
+                  {
+                    title: '触发方式',
+                    render: (_, r) => reportTriggers[r.triggerMode] ?? '未知',
+                  },
+                  {
+                    title: '状态',
+                    render: (_, r) =>
+                      reportStatuses[r.reportStatus] ?? '未知',
+                  },
+                  {
+                    title: '正文与归档',
+                    render: (_, r) => <ReportActions report={r} open={() => setSelected(r)} />,
+                  },
+                ]}
+              />
+            )}
             <Pager view="reports" params={params} total={data.total} />
           </>
         )}
@@ -214,7 +248,7 @@ export default function Reports({ params }: { params: Params }) {
     <>
       <Heading title="统计报表">
         {records
-          ? '每一行是一次报表生成任务。按名称和统计周期查找报告，打开正文查看统计结果。'
+          ? '按名称和统计周期查找报告。可查看授权正文，或下载已归档的 CSV。'
           : '报表方案规定统计什么、按什么维度汇总、多久出一份。选择方案可查看各期报告。'}
       </Heading>
       <nav className="tabs" aria-label="报表视图">

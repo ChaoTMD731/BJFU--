@@ -1,6 +1,9 @@
 import { clearSession, getToken } from '../auth';
 import type { AccountProfile } from '../auth';
 import type {
+  CoreDevice,
+  EnvStatistics,
+  RegionBoundary,
   LoginResponse,
   MonitorData,
   ManagedAccount,
@@ -23,12 +26,13 @@ export class ApiError extends Error {
 }
 
 type Filters = Record<string, string | number | boolean | undefined>;
-async function request<T>(
+async function fetchResponse(
   path: string,
-  options: RequestInit = {},
-  authenticated = true,
-): Promise<T> {
-  const headers = new Headers({ Accept: 'application/json' });
+  options: RequestInit,
+  authenticated: boolean,
+  accept: string,
+): Promise<Response> {
+  const headers = new Headers({ Accept: accept });
   const token = authenticated ? getToken() : null;
   if (token) headers.set('Authorization', 'Bearer ' + token);
   if (options.body) headers.set('Content-Type', 'application/json');
@@ -47,15 +51,40 @@ async function request<T>(
       body.traceId,
     );
   }
+  return response;
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  authenticated = true,
+): Promise<T> {
+  const response = await fetchResponse(path, options, authenticated, 'application/json');
   return response.json();
 }
 
-function list<T>(path: string, filters: Filters, signal: AbortSignal) {
+async function reportArchive(id: string, signal: AbortSignal) {
+  const response = await fetchResponse(
+    'rpt/reports/' + encodeURIComponent(id) + '/download',
+    { signal },
+    true,
+    'text/csv',
+  );
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const declaredName = /(?:^|;)\s*filename="([A-Za-z0-9_-]+[.]csv)"/i.exec(disposition)?.[1];
+  return { file: await response.blob(), name: declaredName ?? ('report-' + id + '.csv') };
+}
+
+function filtered<T>(path: string, filters: Filters, signal: AbortSignal) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
     if (value !== undefined && value !== '') query.set(key, String(value));
   }
-  return request<PageResult<T>>(path + '?' + query, { signal });
+  return request<T>(path + '?' + query, { signal });
+}
+
+function list<T>(path: string, filters: Filters, signal: AbortSignal) {
+  return filtered<PageResult<T>>(path, filters, signal);
 }
 export const api = {
   login: (accountName: string, password: string) =>
@@ -69,6 +98,10 @@ export const api = {
     ),
   me: (signal: AbortSignal) => request<AccountProfile>('auth/me', { signal }),
   regions: (q: Filters, s: AbortSignal) => list<Region>('core/regions', q, s),
+  boundary: (id: string, signal: AbortSignal) =>
+    request<RegionBoundary>('core/regions/' + encodeURIComponent(id) + '/boundary', { signal }),
+  devices: (q: Filters, s: AbortSignal) => filtered<CoreDevice[]>('core/devices', q, s),
+  statistics: (q: Filters, s: AbortSignal) => filtered<EnvStatistics>('env/statistics', q, s),
   monitor: (q: Filters, s: AbortSignal) => list<MonitorData>('env/monitor-data', q, s),
   templates: (q: Filters, s: AbortSignal) => list<RptTemplate>('rpt/templates', q, s),
   accounts: (q: Filters, s: AbortSignal) => list<ManagedAccount>('platform/accounts', q, s),
@@ -81,5 +114,6 @@ export const api = {
     request<ReportContent>('rpt/reports/' + encodeURIComponent(id) + '/content?page=' + page, {
       signal,
     }),
+  reportArchive,
   reports: (q: Filters, s: AbortSignal) => list<RptReport>('rpt/reports', q, s),
 };

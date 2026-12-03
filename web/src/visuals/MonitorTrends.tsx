@@ -1,183 +1,188 @@
-import { useCallback, useState } from 'react';
-import { api } from '../api/client';
-import type { MonitorData, PageResult } from '../api/types';
-import { Result, useQuery } from '../query';
+import { useState } from 'react';
+import { metricName, sourceName } from '../api/monitorLabels';
+import type { BucketSize, EnvBucket, EnvSeries, EnvStatistics } from '../api/types';
 
-const names: Record<string, string> = { '404': '温度（℃）', '405': '湿度（%）' };
-const compactTime = (stamp: string) => stamp.slice(5, 16).replace('T', ' ');
-function Series({ id, rows }: { id: string; rows: MonitorData[] }) {
-  const [index, setIndex] = useState<number>();
-  const valid = rows.filter((row) => row.dataStatus === 'VALID');
-  if (!valid.length) return <p>当前范围内没有有效采样。</p>;
-  const selected = valid[Math.min(index ?? valid.length - 1, valid.length - 1)];
-  const values = valid.map((r) => r.metricValue);
-  const min = Math.min(...values),
-    max = Math.max(...values);
-  const start = Date.parse(rows[0].collectAt),
-    end = Date.parse(rows[rows.length - 1].collectAt);
-  const x = (r: MonitorData) =>
-    50 + (end === start ? 0.5 : (Date.parse(r.collectAt) - start) / (end - start)) * 523;
-  const y = (v: number) => 128 - (max === min ? 0.5 : (v - min) / (max - min)) * 106;
-  let previous: MonitorData | undefined;
-  const segments: string[] = [];
-  for (const r of rows) {
-    if (r.dataStatus !== 'VALID') {
-      previous = undefined;
+const labelTime = (stamp: string) => stamp.slice(0, 16).replace('T', ' ');
+const valueText = (value?: number | null) => value == null ? '—' : value.toLocaleString('zh-CN');
+const seriesKey = (item: EnvSeries) => [item.regionId, item.sensorId, item.metricType, item.unit, item.sourceType].join('/');
+const seriesLabel = (item: EnvSeries) =>
+  (metricName[item.metricType] ?? item.metricType) + (item.unit ? '（' + item.unit + '）' : '') +
+  ' · 测点 ' + item.sensorId + ' · ' + (sourceName[item.sourceType] ?? '未知来源') + ' · 片区 ' + item.regionId;
+
+type Point = { time: number; min: number; max: number; mean: number };
+
+function bounds(bucket: EnvBucket, start: number, end: number) {
+  return {
+    left: Math.max(start, Date.parse(bucket.bucketAt)),
+    right: Math.min(end, Date.parse(bucket.bucketEnd)),
+  };
+}
+
+function segments(buckets: EnvBucket[], start: number, end: number) {
+  const groups: Point[][] = [];
+  let next = '';
+  for (const bucket of buckets) {
+    if (bucket.avgValue == null) {
+      next = '';
       continue;
     }
-    const join =
-      previous &&
-      Date.parse(r.collectAt) - Date.parse(previous.collectAt) <= 3600000 &&
-      previous.regionId === r.regionId &&
-      previous.sourceType === r.sourceType;
-    segments.push((join ? 'L' : 'M') + x(r) + ' ' + y(r.metricValue));
-    previous = r;
+    const { left, right } = bounds(bucket, start, end);
+    const point = {
+      time: (left + right) / 2,
+      min: bucket.minValue ?? bucket.avgValue,
+      max: bucket.maxValue ?? bucket.avgValue,
+      mean: bucket.avgValue,
+    };
+    if (next === bucket.bucketAt) groups[groups.length - 1].push(point);
+    else groups.push([point]);
+    next = bucket.bucketEnd;
   }
+  return groups;
+}
+
+function TrendChart({ series, selected, start, end }: {
+  series: EnvSeries;
+  selected: EnvBucket;
+  start: number;
+  end: number;
+}) {
+  const groups = segments(series.buckets, start, end);
+  const points = groups.flat();
+  const min = points.length ? Math.min(...points.map((point) => point.min)) : 0;
+  const max = points.length ? Math.max(...points.map((point) => point.max)) : 0;
+  const x = (stamp: number) => 53 + (stamp - start) / (end - start) * 637;
+  const y = (value: number) => 142 - (max === min ? .5 : (value - min) / (max - min)) * 120;
+  const pointPath = (group: Point[], field: 'mean' | 'min' | 'max') =>
+    group.map((point) => x(point.time).toFixed(2) + ' ' + y(point[field]).toFixed(2)).join(' L');
+  const selectedBounds = bounds(selected, start, end);
+  const selectedX = x((selectedBounds.left + selectedBounds.right) / 2);
+  const first = bounds(series.buckets[0], start, end);
+  const last = bounds(series.buckets[series.buckets.length - 1], start, end);
+
   return (
-    <div className="series">
+    <svg viewBox="0 0 705 158" role="img"
+      aria-label={seriesLabel(series) + '，均值趋势和最小至最大范围，缺测断线，范围外留白'}>
+      <rect className="trend-covered" x={x(first.left)} y="14" width={x(last.right) - x(first.left)} height="132" />
+      {series.buckets.filter((item) => item.avgValue == null).map((item) => {
+        const { left, right } = bounds(item, start, end);
+        return (
+          <rect key={item.bucketAt} className={item.missingCnt ? 'trend-missing' : 'trend-no-value'}
+            x={x(left)} y="14" width={x(right) - x(left)} height="132">
+            <title>{labelTime(item.bucketAt) + ' UTC · ' + bucketStatus(item)}</title>
+          </rect>
+        );
+      })}
+      {points.length > 0 && [...new Set([min, (max + min) / 2, max])].map((tick) => (
+        <g key={tick}>
+          <text x="46" y={y(tick) + 4} textAnchor="end">{valueText(tick)}</text>
+          <line x1="53" x2="690" y1={y(tick)} y2={y(tick)} />
+        </g>
+      ))}
+      {groups.map((group) => (
+        <g key={group[0].time}>
+          {group.length === 1 ? (
+            <path className="trend-whisker" d={'M' + pointPath(group, 'min') + ' L' + pointPath(group, 'max')} />
+          ) : (
+            <path className="trend-band"
+              d={'M' + pointPath(group, 'min') + ' L' + pointPath(group.slice().reverse(), 'max') + ' Z'} />
+          )}
+          <path className="trend-mean" d={'M' + pointPath(group, 'mean')} />
+          {group.length === 1 && <circle cx={x(group[0].time)} cy={y(group[0].mean)} r="3" />}
+        </g>
+      ))}
+      <path className="trend-cursor" d={'M' + selectedX + ' 14 V146'} />
+      {selected.avgValue != null && <circle cx={selectedX} cy={y(selected.avgValue)} r="4.5" />}
+    </svg>
+  );
+}
+
+function bucketStatus(item: EnvBucket) {
+  if (item.avgValue != null) return '';
+  if (item.invalidCnt > 0 && item.validCnt === 0) return '只有无效采样';
+  if (item.missingCnt == null) return '无采样，缺测数未知';
+  return item.missingCnt > 0 ? '该时段缺测' : '该时段无应采样本';
+}
+
+function Series({ series, bucket, from, to }: { series: EnvSeries; bucket: BucketSize; from: string; to: string }) {
+  const [index, setIndex] = useState(series.buckets.length - 1);
+  const selected = series.buckets[index];
+  if (!selected) return <p>该序列暂无统计桶。</p>;
+  const start = Date.parse(from);
+  const end = Date.parse(to);
+  const selectedBounds = bounds(selected, start, end);
+  const first = bounds(series.buckets[0], start, end);
+  const last = bounds(series.buckets[series.buckets.length - 1], start, end);
+  const outsideCoverage = first.left > start || last.right < end;
+  const total = series.buckets.reduce((sum, item) => ({
+    valid: sum.valid + item.validCnt,
+    invalid: sum.invalid + item.invalidCnt,
+    missing: sum.missing + (item.missingCnt ?? 0),
+    missingKnown: sum.missingKnown && item.missingCnt != null,
+  }), { valid: 0, invalid: 0, missing: 0, missingKnown: true });
+  return (
+    <div className="series" data-source={series.sourceType}>
       <div className="series-title">
-        <h3>
-          {names[id] ?? '采样值'} <small>传感器 {id}</small>
-        </h3>
-        <span>{valid.length} 个有效采样</span>
+        <h3>{metricName[series.metricType] ?? series.metricType} {series.unit && <small>{series.unit}</small>}</h3>
+        <span className="trend-source">{sourceName[series.sourceType] ?? '未知来源'}</span>
       </div>
-      <svg
-        viewBox="0 0 590 145"
-        role="img"
-        aria-label={(names[id] ?? id) + '趋势，使用下方滑块读取采样'}
-      >
-        {[...new Set([min, (max + min) / 2, max])].map((v) => (
-          <g key={v}>
-            <text x="43" y={y(v) + 4} textAnchor="end">
-              {v.toFixed(1)}
-            </text>
-            <line x1="50" x2="573" y1={y(v)} y2={y(v)} />
-          </g>
-        ))}
-        <path d={segments.join(' ')} fill="none" stroke="currentColor" strokeWidth="2.5" />
-        {valid.map((r, i) => (
-          <circle
-            key={r.dataId}
-            cx={x(r)}
-            cy={y(r.metricValue)}
-            r={r === selected ? 5 : 2.7}
-            fill="currentColor"
-            onPointerEnter={() => setIndex(i)}
-          >
-            <title>
-              {r.collectAt} · {r.metricValue}
-            </title>
-          </circle>
-        ))}
-      </svg>
-      <div className="axis">
-        <span>{compactTime(rows[0].collectAt)}</span>
-        <span>{compactTime(rows[rows.length - 1].collectAt)} UTC</span>
-      </div>
+      <dl className="series-stats chart-summary">
+        <div><dt>后端返回</dt><dd>{series.buckets.length} 桶</dd></div>
+        <div><dt>有效采样</dt><dd>{total.valid.toLocaleString()}</dd></div>
+        <div><dt>无效采样</dt><dd>{total.invalid.toLocaleString()}</dd></div>
+        <div><dt>覆盖期内缺测</dt><dd>{total.missingKnown ? total.missing.toLocaleString() : '未知'}</dd></div>
+      </dl>
+      <div className="trend-legend"><span>均值</span><span>最小至最大</span><span className="missing-key">缺测</span></div>
+      <TrendChart series={series} selected={selected} start={start} end={end} />
+      <div className="axis"><span>{labelTime(from)}</span><span>{labelTime(to)} UTC</span></div>
+      {outsideCoverage && <p className="trend-gap">数据覆盖范围外留白。</p>}
       <label className="sample-read">
         <span>
-          读取采样　{compactTime(selected.collectAt)} UTC　<strong>{selected.metricValue}</strong>
+          <strong>{labelTime(new Date(selectedBounds.left).toISOString())} 至 {labelTime(new Date(selectedBounds.right).toISOString())} UTC</strong>
+          {' · '}{bucket === 'hour' ? '小时' : '日'}统计
+          {selected.avgValue == null ? ' · ' + bucketStatus(selected) : ''}
         </span>
-        <input
-          type="range"
-          min={0}
-          max={valid.length - 1}
-          value={Math.min(index ?? valid.length - 1, valid.length - 1)}
-          disabled={valid.length === 1}
-          aria-label={'读取传感器 ' + id + ' 的采样'}
-          onChange={(e) => setIndex(Number(e.target.value))}
-        />
+        <input type="range" min={0} max={series.buckets.length - 1} value={index}
+          aria-label="读取统计时间桶" disabled={series.buckets.length === 1}
+          onChange={(event) => setIndex(Number(event.target.value))} />
       </label>
       <dl className="series-stats">
-        {[
-          ['最低', min],
-          ['平均', values.reduce((a, b) => a + b, 0) / values.length],
-          ['最高', max],
-        ].map(([key, v]) => (
-          <div key={key}>
-            <dt>{key}</dt>
-            <dd>{Number(v).toFixed(2)}</dd>
-          </div>
-        ))}
+        <div><dt>最小</dt><dd>{valueText(selected.minValue)}</dd></div>
+        <div><dt>均值</dt><dd>{valueText(selected.avgValue)}</dd></div>
+        <div><dt>最大</dt><dd>{valueText(selected.maxValue)}</dd></div>
+        <div><dt>有效 / 应采</dt><dd>{selected.validCnt} / {selected.expectedCnt ?? '未知'}</dd></div>
+        <div><dt>缺测</dt><dd>{selected.missingCnt ?? '未知'}</dd></div>
       </dl>
     </div>
   );
 }
-function SeriesPicker({ rows, scope }: { rows: MonitorData[]; scope: string }) {
+
+export function MonitorTrends({ data, bucket, from, to }: {
+  data: EnvStatistics;
+  bucket: BucketSize;
+  from: string;
+  to: string;
+}) {
   const [choice, setChoice] = useState('');
-  const groups = new Map<string, MonitorData[]>();
-  for (const row of rows) {
-    const group = groups.get(row.sensorId) ?? [];
-    group.push(row);
-    groups.set(row.sensorId, group);
-  }
-  const ids = [...groups.keys()].sort();
-  const id = groups.has(choice) ? choice : ids[0];
-  if (!id) return null;
-  const points = groups
-    .get(id)!
-    .slice()
-    .sort((a, b) => Date.parse(a.collectAt) - Date.parse(b.collectAt));
+  const selected = data.series.find((item) => seriesKey(item) === choice) ?? data.series[0];
+  const { firstAt, lastAt } = data.coverage ?? {};
   return (
-    <section className="trends">
+    <section className="trends" aria-label="监测统计趋势">
       <div className="trends-head">
         <div>
           <h2>采样趋势</h2>
-          <p>{scope} · 按传感器分别统计</p>
+          <p>服务端{bucket === 'day' ? '逐日' : '逐小时'}统计 · 独立于明细分页</p>
         </div>
-        {ids.length > 1 && (
-          <label>
-            查看指标{' '}
-            <select value={id} onChange={(e) => setChoice(e.target.value)}>
-              {ids.map((key) => (
-                <option key={key} value={key}>
-                  {names[key] ?? '传感器'} · {key}
-                </option>
-              ))}
+        {selected && data.series.length > 1 && (
+          <label>监测序列{' '}
+            <select value={seriesKey(selected)} onChange={(event) => setChoice(event.target.value)}>
+              {data.series.map((item) => <option key={seriesKey(item)} value={seriesKey(item)}>{seriesLabel(item)}</option>)}
             </select>
           </label>
         )}
       </div>
-      <Series key={id} id={id} rows={points} />
+      {firstAt && lastAt && <p className="trend-coverage">查询区间内采样覆盖 {labelTime(firstAt)} 至 {labelTime(lastAt)} UTC</p>}
+      {selected ? <Series key={seriesKey(selected)} series={selected} bucket={bucket} from={from} to={to} />
+        : <p>该查询区间没有可显示的监测序列。</p>}
     </section>
-  );
-}
-export function MonitorTrends({
-  result,
-  regionId,
-  sensorId,
-  from,
-  to,
-}: {
-  result: PageResult<MonitorData>;
-  regionId?: string;
-  sensorId: string;
-  from?: string;
-  to?: string;
-}) {
-  const needsMore = result.total > result.items.length && result.total <= 300;
-  const load = useCallback(
-    async (signal: AbortSignal) => {
-      if (!needsMore) return result.items;
-      const pages = await Promise.all(
-        Array.from({ length: Math.ceil(result.total / 100) }, (_, i) =>
-          api.monitor({ regionId, sensorId, from, to, size: 100, page: i + 1 }, signal),
-        ),
-      );
-      return pages.flatMap((p) => p.items);
-    },
-    [result, regionId, sensorId, from, to, needsMore],
-  );
-  const state = useQuery(load);
-  if (!result.items.length) return null;
-  return (
-    <Result state={state}>
-      {(rows) => (
-        <SeriesPicker
-          rows={rows}
-          scope={result.total > 300 ? '当前页（查询超过 300 条）' : '整个查询时段'}
-        />
-      )}
-    </Result>
   );
 }
