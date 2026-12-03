@@ -50,7 +50,7 @@ components:
 
     RptReportItem:
       type: object
-      required: [reportId, templateId, templateName, orgId, periodStart, periodEnd, triggerMode, filePath, rowCount, reportStatus]
+      required: [reportId, templateId, templateName, orgId, periodStart, periodEnd, triggerMode, filePath, rowCount, reportStatus, canRead, canDownload, fileState]
       properties:
         reportId:
           type: string
@@ -80,6 +80,16 @@ components:
         reportStatus:
           type: string
           enum: [GENERATED, FAILED, EXPIRED]
+        canRead:
+          type: boolean
+          description: 当前角色可读正文（模板读授权且状态为 GENERATED）
+        canDownload:
+          type: boolean
+          description: 当前角色可下载（can_download=1 且状态 GENERATED 且归档文件可用）；前端只据此决定按钮态，后端仍独立校验
+        fileState:
+          type: string
+          enum: [ARCHIVED, EXPIRED, MISSING, NONE]
+          description: 归档可用 / 已过期 / 文件缺失 / 未生成
 
     RptReportPage:
       type: object

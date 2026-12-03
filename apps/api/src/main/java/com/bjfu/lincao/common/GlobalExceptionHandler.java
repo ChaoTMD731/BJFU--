@@ -22,6 +22,11 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "COMMON_0001", ex.getMessage());
     }
 
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity<ErrorBody> handleBusiness(BusinessException ex) {
+        return build(ex.getStatus(), ex.getCode(), ex.getMessage());
+    }
+
     @ExceptionHandler(com.bjfu.lincao.common.security.UnauthenticatedException.class)
     public ResponseEntity<ErrorBody> handleUnauthenticated(
             com.bjfu.lincao.common.security.UnauthenticatedException ex) {

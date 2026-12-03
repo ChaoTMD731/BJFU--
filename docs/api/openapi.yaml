@@ -540,6 +540,60 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /api/v1/rpt/reports/{reportId}/download:
+    get:
+      tags: [rpt]
+      summary: 下载归档报表 CSV（过期报告禁止下载，管理员无旁路）
+      description: |
+        校验顺序：认证 → 组织可见范围 → 模板下载授权 → 生成状态 → 归档文件可用。
+        `report_status = EXPIRED` 时返回 410（即使 CSV 仍在磁盘）。
+      operationId: downloadRptReport
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: CSV 文件流
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: attachment; filename="<templateCode>_<yyyyMMdd>_<yyyyMMdd>.csv"
+          content:
+            text/csv:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 当前角色无下载授权（RPT_0403）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: 报告不存在或不在可见范围（RPT_0404，避免枚举）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: 报告未生成成功（RPT_0409）或归档文件不可用（RPT_0411）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '410':
+          description: 报告已过期，禁止下载（RPT_0410，管理员同样适用）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
 components:
   securitySchemes:
     bearerAuth:
