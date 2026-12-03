@@ -58,7 +58,7 @@ public class AuthService {
         if (orgPath == null) {
             throw new IllegalStateException("账号所属组织缺少 org_path");
         }
-        String token = jwtService.issue(String.valueOf(row.getAccountId()), row.getOrgId(), orgPath, roles);
+        String token = jwtService.issue(String.valueOf(row.getAccountId()), row.getOrgId(), orgPath, roles, row.getSessionVersion());
         accountMapper.markLoginSuccess(row.getAccountId());
 
         return new LoginResponse(token, "Bearer", jwtService.ttlSeconds(),

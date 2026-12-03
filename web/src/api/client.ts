@@ -1,0 +1,119 @@
+import { clearSession, getToken } from '../auth';
+import type { AccountProfile } from '../auth';
+import type {
+  CoreDevice,
+  EnvStatistics,
+  RegionBoundary,
+  LoginResponse,
+  MonitorData,
+  ManagedAccount,
+  ReportContent,
+  PageResult,
+  Region,
+  RptReport,
+  RptTemplate,
+} from './types';
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public traceId?: string,
+  ) {
+    super(message);
+  }
+}
+
+type Filters = Record<string, string | number | boolean | undefined>;
+async function fetchResponse(
+  path: string,
+  options: RequestInit,
+  authenticated: boolean,
+  accept: string,
+): Promise<Response> {
+  const headers = new Headers({ Accept: accept });
+  const token = authenticated ? getToken() : null;
+  if (token) headers.set('Authorization', 'Bearer ' + token);
+  if (options.body) headers.set('Content-Type', 'application/json');
+  const response = await fetch((import.meta.env.VITE_API_BASE ?? '') + '/api/v1/' + path, {
+    ...options,
+    headers,
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    if (response.status === 401 && token && token === getToken() && !options.signal?.aborted)
+      clearSession();
+    throw new ApiError(
+      response.status,
+      body.code ?? String(response.status),
+      body.message ?? '服务暂时不可用',
+      body.traceId,
+    );
+  }
+  return response;
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  authenticated = true,
+): Promise<T> {
+  const response = await fetchResponse(path, options, authenticated, 'application/json');
+  return response.json();
+}
+
+async function reportArchive(id: string, signal: AbortSignal) {
+  const response = await fetchResponse(
+    'rpt/reports/' + encodeURIComponent(id) + '/download',
+    { signal },
+    true,
+    'text/csv',
+  );
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const declaredName = /(?:^|;)\s*filename="([A-Za-z0-9_-]+[.]csv)"/i.exec(disposition)?.[1];
+  return { file: await response.blob(), name: declaredName ?? ('report-' + id + '.csv') };
+}
+
+function filtered<T>(path: string, filters: Filters, signal: AbortSignal) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== '') query.set(key, String(value));
+  }
+  return request<T>(path + '?' + query, { signal });
+}
+
+function list<T>(path: string, filters: Filters, signal: AbortSignal) {
+  return filtered<PageResult<T>>(path, filters, signal);
+}
+export const api = {
+  login: (accountName: string, password: string) =>
+    request<LoginResponse>(
+      'auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ accountName, password }),
+      },
+      false,
+    ),
+  me: (signal: AbortSignal) => request<AccountProfile>('auth/me', { signal }),
+  regions: (q: Filters, s: AbortSignal) => list<Region>('core/regions', q, s),
+  boundary: (id: string, signal: AbortSignal) =>
+    request<RegionBoundary>('core/regions/' + encodeURIComponent(id) + '/boundary', { signal }),
+  devices: (q: Filters, s: AbortSignal) => filtered<CoreDevice[]>('core/devices', q, s),
+  statistics: (q: Filters, s: AbortSignal) => filtered<EnvStatistics>('env/statistics', q, s),
+  monitor: (q: Filters, s: AbortSignal) => list<MonitorData>('env/monitor-data', q, s),
+  templates: (q: Filters, s: AbortSignal) => list<RptTemplate>('rpt/templates', q, s),
+  accounts: (q: Filters, s: AbortSignal) => list<ManagedAccount>('platform/accounts', q, s),
+  accountStatus: (id: string, active: boolean) =>
+    request<ManagedAccount>('platform/accounts/' + encodeURIComponent(id) + '/status', {
+      method: 'PUT',
+      body: JSON.stringify({ active }),
+    }),
+  reportContent: (id: string, page: number, signal: AbortSignal) =>
+    request<ReportContent>('rpt/reports/' + encodeURIComponent(id) + '/content?page=' + page, {
+      signal,
+    }),
+  reportArchive,
+  reports: (q: Filters, s: AbortSignal) => list<RptReport>('rpt/reports', q, s),
+};

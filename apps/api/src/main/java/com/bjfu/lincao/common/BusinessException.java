@@ -7,8 +7,8 @@ import org.springframework.http.HttpStatus;
  */
 public class BusinessException extends RuntimeException {
 
-    private final HttpStatus status;
-    private final String code;
+    public final HttpStatus status;
+    public final String code;
 
     public BusinessException(HttpStatus status, String code, String message) {
         super(message);

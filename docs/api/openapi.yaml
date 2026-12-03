@@ -37,6 +37,12 @@ tags:
     description: 灾害预警（规则、预警记录、通知、公众反馈）
 
 paths:
+  /api/v1/platform/accounts:
+    $ref: './paths/platform.yaml#/paths/~1api~1v1~1platform~1accounts'
+  /api/v1/platform/accounts/{accountId}/status:
+    $ref: './paths/platform.yaml#/paths/~1api~1v1~1platform~1accounts~1{accountId}~1status'
+  /api/v1/rpt/reports/{reportId}/content:
+    $ref: './paths/rpt.yaml#/paths/~1api~1v1~1rpt~1reports~1{reportId}~1content'
   /actuator/health:
     get:
       tags: [ops]
