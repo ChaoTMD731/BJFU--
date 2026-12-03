@@ -33,6 +33,13 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.UNAUTHORIZED, "COMMON_0401", ex.getMessage());
     }
 
+    /** 路径不存在：不要被兜底成 500，明确回 404。 */
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public ResponseEntity<ErrorBody> handleNotFound(
+            org.springframework.web.servlet.resource.NoResourceFoundException ex) {
+        return build(HttpStatus.NOT_FOUND, "COMMON_0404", "请求的接口不存在");
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorBody> handleOther(Exception ex) {
         // 不外泄堆栈，但必须留日志，否则线上只能看到"服务内部错误"
