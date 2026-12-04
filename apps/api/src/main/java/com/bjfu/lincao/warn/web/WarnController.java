@@ -52,8 +52,9 @@ public class WarnController {
 
     @org.springframework.web.bind.annotation.PatchMapping("/records/{warnId}/handle")
     public WarnDtos.RecordDetail handle(@PathVariable String warnId,
-                                        @org.springframework.web.bind.annotation.RequestBody WarnDtos.HandleRequest request) {
-        return service.handle(warnId, request);
+                                        @org.springframework.web.bind.annotation.RequestBody WarnDtos.HandleRequest request,
+                                        @org.springframework.web.bind.annotation.RequestHeader(value = "Idempotency-Key", required = false) String key) {
+        return service.handle(warnId, request, key);
     }
 
     @GetMapping("/records/{warnId}/notifications")

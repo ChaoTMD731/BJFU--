@@ -733,6 +733,190 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /api/v1/res/change-requests:
+    post:
+      tags: [res]
+      summary: 提交资源变更申请（只写申请，不改台账）
+      description: |
+        首次成功 201；同 Idempotency-Key 重放 200 并返回首次申请的详情。
+        申请只写快照，审核通过后才更新台账与变动流水。
+      operationId: submitResChangeRequest
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './paths/res.yaml#/components/schemas/ResChangeRequestCreate'
+      responses:
+        '201':
+          description: 已创建申请
+          content:
+            application/json:
+              schema:
+                $ref: './paths/res.yaml#/components/schemas/ResChangeRequestDetail'
+        '200':
+          description: 幂等重放，返回首次申请
+          content:
+            application/json:
+              schema:
+                $ref: './paths/res.yaml#/components/schemas/ResChangeRequestDetail'
+        '400':
+          description: 参数不合法（RES_0001）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 当前角色无权提交（RES_0403）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: 资源不存在或不在写入范围（RES_0404）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '422':
+          description: 跨组织 / 状态已等于目标 / 跳级或回退（RES_0422）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+    get:
+      tags: [res]
+      summary: 申请列表（MINE 本人 / INBOX 待审核）
+      description: INBOX 仅数据管理员可见，缺省只看 PENDING_REVIEW；按提交时间与 ID 降序。
+      operationId: listResChangeRequests
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: view
+          in: query
+          required: false
+          schema: { type: string, enum: [MINE, INBOX], default: MINE }
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [PENDING_REVIEW, APPROVED, REJECTED] }
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: 申请摘要分页
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, size]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: './paths/res.yaml#/components/schemas/ResChangeRequestSummary'
+                  total: { type: integer }
+                  page: { type: integer }
+                  size: { type: integer }
+        '403':
+          description: INBOX 需数据管理员（RES_0403）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/res/change-requests/{requestId}:
+    get:
+      tags: [res]
+      summary: 申请详情（含逐项前后对比与 actions）
+      operationId: getResChangeRequest
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 申请详情
+          content:
+            application/json:
+              schema:
+                $ref: './paths/res.yaml#/components/schemas/ResChangeRequestDetail'
+        '404':
+          description: 不可见或不存在（RES_0404）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/res/change-requests/{requestId}/review:
+    post:
+      tags: [res]
+      summary: 审核申请（通过才写台账与流水）
+      description: |
+        仅数据管理员；不能审核本人提交；version 不一致或已终态返回 409；
+        退回必须有原因；通过时同一事务更新台账、追加流水并记录审核人。
+      operationId: reviewResChangeRequest
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './paths/res.yaml#/components/schemas/ResChangeRequestReview'
+      responses:
+        '200':
+          description: 审核后的申请详情
+          content:
+            application/json:
+              schema:
+                $ref: './paths/res.yaml#/components/schemas/ResChangeRequestDetail'
+        '400':
+          description: 参数不合法（如退回缺原因）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '403':
+          description: 非数据管理员或审核本人提交（AUTH_0403）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: 不可见或不存在（RES_0404）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: 版本不一致 / 已终态（RES_0409）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
 components:
   securitySchemes:
     bearerAuth:

@@ -27,13 +27,26 @@ public class OpsController {
     }
 
     @GetMapping("/devices/{deviceId}/status")
-    public PageResult<OpsDtos.DeviceStatus> statuses(
+    public StatusPage statuses(
             @PathVariable String deviceId,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return service.statuses(deviceId, from, to, page, size);
+        PageResult<OpsDtos.DeviceStatus> pageResult = service.statuses(deviceId, from, to, page, size);
+        java.util.List<String> actions = new java.util.ArrayList<>();
+        com.bjfu.lincao.common.security.CurrentUser user =
+                com.bjfu.lincao.common.security.UserContext.get();
+        if (user != null && (user.hasRole("RANGER") || user.hasRole("DATA_ADMIN") || user.hasRole("SYS_ADMIN"))) {
+            actions.add("recordMaintenance");
+        }
+        return new StatusPage(pageResult.items(), (int) pageResult.total(), pageResult.page(),
+                pageResult.size(), actions);
+    }
+
+    /** 状态分页（契约字段 + actions）。 */
+    public record StatusPage(java.util.List<OpsDtos.DeviceStatus> items, int total, int page, int size,
+                             java.util.List<String> actions) {
     }
 
     @GetMapping("/devices/offline")
@@ -54,9 +67,15 @@ public class OpsController {
     }
 
     @org.springframework.web.bind.annotation.PostMapping("/maintenances")
-    public OpsDtos.Maintenance create(@org.springframework.web.bind.annotation.RequestBody OpsDtos.MaintenanceCreate request) {
+    public org.springframework.http.ResponseEntity<OpsDtos.Maintenance> create(
+            @org.springframework.web.bind.annotation.RequestBody OpsDtos.MaintenanceCreate request,
+            @org.springframework.web.bind.annotation.RequestHeader(value = "Idempotency-Key", required = false) String key) {
         service.requireWriteRole();
-        return service.createMaintenance(request);
+        OpsService.CreateResult result = service.createMaintenance(request, key);
+        org.springframework.http.HttpStatus status = result.created()
+                ? org.springframework.http.HttpStatus.CREATED
+                : org.springframework.http.HttpStatus.OK;
+        return org.springframework.http.ResponseEntity.status(status).body(result.record());
     }
 
     /** 离线设备列表（契约：{items,total}，无分页）。 */

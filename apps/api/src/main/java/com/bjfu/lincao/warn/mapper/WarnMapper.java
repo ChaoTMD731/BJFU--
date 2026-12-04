@@ -217,7 +217,25 @@ public interface WarnMapper {
     int updateHandle(@Param("warnId") long warnId,
                      @Param("handleStatus") String handleStatus,
                      @Param("handlerId") long handlerId,
-                     @Param("handleResult") String handleResult);
+                     @Param("handleResult") String handleResult,
+                     @Param("fromStatus") String fromStatus);
+
+    @Select("SELECT action_id FROM warn_action_log WHERE idempotency_key = #{key}")
+    Long actionIdByKey(@Param("key") String key);
+
+    @org.apache.ibatis.annotations.Insert("""
+            INSERT INTO warn_action_log
+              (action_id, warn_id, action, from_status, to_status, person_id, account_id,
+               result_text, idempotency_key)
+            VALUES
+              (#{actionId}, #{warnId}, #{action}, #{fromStatus}, #{toStatus}, #{personId},
+               #{accountId}, #{resultText}, #{idempotencyKey})
+            """)
+    int insertAction(@Param("actionId") long actionId, @Param("warnId") long warnId,
+                     @Param("action") String action, @Param("fromStatus") String fromStatus,
+                     @Param("toStatus") String toStatus, @Param("personId") long personId,
+                     @Param("accountId") long accountId, @Param("resultText") String resultText,
+                     @Param("idempotencyKey") String idempotencyKey);
 
 class RuleRow {
         private String ruleId;

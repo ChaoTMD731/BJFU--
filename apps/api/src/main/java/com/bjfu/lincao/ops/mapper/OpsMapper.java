@@ -128,13 +128,14 @@ public interface OpsMapper {
             INSERT INTO ops_maintenance
               (maintenance_id, maintenance_code, device_id, maintenance_type, planned_at,
                started_at, finished_at, maintainer_id, before_status, after_status,
-               content, result, cost)
+               content, result, cost, idempotency_key)
             VALUES
               (#{maintenanceId}, #{maintenanceCode}, #{deviceId}, #{maintenanceType}, #{plannedAt},
                #{startedAt}, #{finishedAt}, #{maintainerId}, #{beforeStatus}, #{afterStatus},
-               #{content}, #{result}, #{cost})
+               #{content}, #{result}, #{cost}, #{idempotencyKey})
             """)
     int insertMaintenance(@Param("maintenanceId") long maintenanceId,
+                          @Param("idempotencyKey") String idempotencyKey,
                           @Param("maintenanceCode") String maintenanceCode,
                           @Param("deviceId") long deviceId,
                           @Param("maintenanceType") String maintenanceType,
@@ -201,4 +202,7 @@ public interface OpsMapper {
              WHERE m.maintenance_id = #{maintenanceId}
             """)
     OpsDtos.Maintenance maintenanceById(@Param("maintenanceId") long maintenanceId);
+
+    @Select("SELECT maintenance_id FROM ops_maintenance WHERE idempotency_key = #{key}")
+    Long maintenanceIdByKey(@Param("key") String key);
 }

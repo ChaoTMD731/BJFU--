@@ -72,7 +72,7 @@ public class WarnService {
      * 接警 / 结案：PENDING→PROCESSING|CLOSED，PROCESSING→CLOSED。
      * 处理人必须是触发时刻该区域负责人（数据库触发器 trg_warn_record_bu 兜底校验）。
      */
-    public WarnDtos.RecordDetail handle(String warnIdText, WarnDtos.HandleRequest request) {
+    public WarnDtos.RecordDetail handle(String warnIdText, WarnDtos.HandleRequest request, String idempotencyKey) {
         long warnId = parseId(warnIdText, "warnId");
         requireWriteRole();
         if (request == null || request.handleStatus() == null) {
@@ -82,32 +82,72 @@ public class WarnService {
         if (!"PROCESSING".equals(status) && !"CLOSED".equals(status)) {
             throw new IllegalArgumentException("handleStatus 只支持 PROCESSING 或 CLOSED");
         }
-        if (request.handlerId() == null || request.handlerId().isBlank()) {
-            throw new IllegalArgumentException("handlerId 必填（处理人必须是触发时刻该区域负责人）");
-        }
         String result = request.handleResult() == null ? null : request.handleResult().trim();
-        if ("CLOSED".equals(status) && (result == null || result.length() < 2)) {
-            throw new IllegalArgumentException("结案必须填写 handleResult（至少 2 个字）");
+        if ("CLOSED".equals(status)) {
+            if (result == null || result.isEmpty()) {
+                throw new IllegalArgumentException("结案必须填写 handleResult");
+            }
+            if (result.length() > 255) {
+                throw new IllegalArgumentException("handleResult 最多 255 字");
+            }
         }
-        // 可见性：查不到即 404（与不存在同响应）
+
+        // 幂等：同 Key 重放直接返回详情
+        String key = idempotencyKey == null || idempotencyKey.isBlank() ? null : idempotencyKey.trim();
+        if (key != null && key.length() > 64) {
+            throw new IllegalArgumentException("Idempotency-Key 最长 64 字符");
+        }
+        if (key != null && mapper.actionIdByKey(key) != null) {
+            return detail(warnIdText);
+        }
+
+        com.bjfu.lincao.common.security.CurrentUser user =
+                com.bjfu.lincao.common.security.UserContext.require();
+        Long personId = accounts.personIdOf(Long.parseLong(user.accountId()));
+        if (personId == null) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "AUTH_0403",
+                    "当前账号未绑定人员，无法处置预警");
+        }
+        // 不允许代填他人：handlerId 必须等于当前账号绑定人员
+        if (request.handlerId() == null || request.handlerId().isBlank()) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "AUTH_0403", "handlerId 必须为当前账号绑定的人员");
+        }
+        if (Long.parseLong(request.handlerId().trim()) != personId) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "AUTH_0403", "不允许代填他人处理预警");
+        }
+
         WarnMapper.DetailRow current = mapper.detail(warnId);
         if (current == null) {
             throw new BusinessException(HttpStatus.NOT_FOUND, "WARN_0404", "找不到该预警记录");
         }
+        String from = current.getHandleStatus();
+        // 状态机：PENDING→PROCESSING|CLOSED；PROCESSING→CLOSED；CLOSED 不可再动
+        if ("CLOSED".equals(from)) {
+            throw new BusinessException(HttpStatus.CONFLICT, "WARN_0409", "预警已结案，不能再次处理");
+        }
+        if ("PROCESSING".equals(from) && "PROCESSING".equals(status)) {
+            throw new BusinessException(HttpStatus.CONFLICT, "WARN_0409", "预警已处于处理中");
+        }
         try {
-            int updated = mapper.updateHandle(warnId, status, Long.parseLong(request.handlerId().trim()), result);
+            int updated = mapper.updateHandle(warnId, status, personId, result, from);
             if (updated == 0) {
-                throw new BusinessException(HttpStatus.NOT_FOUND, "WARN_0404", "找不到该预警记录");
+                // 条件更新失败：并发下已被他人处理
+                throw new BusinessException(HttpStatus.CONFLICT, "WARN_0409",
+                        "预警状态已被他人更新，请刷新后重试");
             }
+            mapper.insertAction(com.bjfu.lincao.common.IdGen.next(), warnId,
+                    "CLOSED".equals(status) ? "CLOSE" : "HANDLE", from, status,
+                    personId, Long.parseLong(user.accountId()), result, key);
+        } catch (BusinessException ex) {
+            throw ex;
         } catch (org.springframework.dao.DataAccessException ex) {
-            // 触发器：处理人不是触发时刻该区域负责人 / 状态机非法
             throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARN_0422",
                     "处理失败：" + rootMessage(ex));
         }
         return detail(warnIdText);
     }
 
-    /** 接警/结案的角色门槛：护林员、数据管理员、系统管理员。 */
+    /** 接警/结案的角色门槛：护林员、数据管理员、系统管理员（多角色按具备的业务权限放行）。 */
     private void requireWriteRole() {
         com.bjfu.lincao.common.security.CurrentUser user =
                 com.bjfu.lincao.common.security.UserContext.require();
@@ -190,13 +230,16 @@ public class WarnService {
         if (user == null || row == null) {
             return List.of();
         }
-        boolean closed = "CLOSED".equals(row.getHandleStatus());
-        if (closed) {
-            return List.of();
-        }
         boolean canHandle = user.hasRole("DATA_ADMIN") || user.hasRole("SYS_ADMIN")
                 || user.hasRole("RANGER");
-        return canHandle ? List.of("handle", "close") : List.of();
+        if (!canHandle) {
+            return List.of();
+        }
+        String status = row.getHandleStatus();
+        if ("CLOSED".equals(status)) {
+            return List.of();
+        }
+        return "PENDING".equals(status) ? List.of("handle", "close") : List.of("close");
     }
 
     private JsonNode parseSnapshot(String raw) {

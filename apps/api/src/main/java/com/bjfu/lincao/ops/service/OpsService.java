@@ -35,7 +35,20 @@ public class OpsService {
      * 同一设备同一开始时刻唯一（防重复派工）。
      */
     @org.springframework.transaction.annotation.Transactional
-    public OpsDtos.Maintenance createMaintenance(OpsDtos.MaintenanceCreate request) {
+    public record CreateResult(OpsDtos.Maintenance record, boolean created) {
+    }
+
+    public CreateResult createMaintenance(OpsDtos.MaintenanceCreate request, String idempotencyKey) {
+        String key = idempotencyKey == null || idempotencyKey.isBlank() ? null : idempotencyKey.trim();
+        if (key != null) {
+            if (key.length() > 64) {
+                throw new IllegalArgumentException("Idempotency-Key 最长 64 字符");
+            }
+            Long existed = mapper.maintenanceIdByKey(key);
+            if (existed != null) {
+                return new CreateResult(findMaintenance(existed), false);
+            }
+        }
         if (request == null || request.deviceId() == null || request.deviceId().isBlank()) {
             throw new IllegalArgumentException("deviceId 必填");
         }
@@ -53,6 +66,15 @@ public class OpsService {
             throw new IllegalArgumentException("content 必填且不超过 500 字");
         }
         long maintainerId = parseId(request.maintainerId(), "maintainerId");
+        com.bjfu.lincao.common.security.CurrentUser user =
+                com.bjfu.lincao.common.security.UserContext.require();
+        Long myPerson = accounts.personIdOf(Long.parseLong(user.accountId()));
+        if (myPerson == null) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "AUTH_0403", "当前账号未绑定人员，无法登记维护");
+        }
+        if (myPerson != maintainerId) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "AUTH_0403", "不允许代填他人登记维护");
+        }
         if (mapper.countDevice(deviceId,
                 com.bjfu.lincao.common.security.UserContext.require().orgPath()) == 0) {
             throw new BusinessException(HttpStatus.NOT_FOUND, "OPS_0404", "找不到该设备");
@@ -80,7 +102,7 @@ public class OpsService {
                 + "-" + String.format("%05d", seq == null ? 1 : seq);
         long newId = com.bjfu.lincao.common.IdGen.next();
         try {
-            mapper.insertMaintenance(newId, code, deviceId, type,
+            mapper.insertMaintenance(newId, key, code, deviceId, type,
                     parseUtc(request.plannedAt(), "plannedAt"), startedAt,
                     parseUtc(request.finishedAt(), "finishedAt"), maintainerId,
                     before, after, content, result, request.cost());
@@ -88,7 +110,7 @@ public class OpsService {
             throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "OPS_0422",
                     "维护记录校验失败：" + rootMessage(ex));
         }
-        return findMaintenance(newId);
+        return new CreateResult(findMaintenance(newId), true);
     }
 
     /** 读取单条维护记录（内部用，返回与列表同结构）。 */

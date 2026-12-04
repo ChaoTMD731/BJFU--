@@ -54,7 +54,9 @@ public class ResController {
     public ResDtos.BatchStatusResult batchStatus(
             @org.springframework.web.bind.annotation.RequestBody ResDtos.BatchStatusRequest request,
             @org.springframework.web.bind.annotation.RequestHeader(value = "Idempotency-Key", required = false) String key) {
-        return service.batchStatus(request, key);
+        // 需求 §3.3：资源审核上线后，直写入口对客户端账号停用，统一走申请接口
+        throw new com.bjfu.lincao.common.BusinessException(org.springframework.http.HttpStatus.FORBIDDEN,
+                "AUTH_0403", "直写入口已停用，请使用 POST /api/v1/res/change-requests 提交申请");
     }
 
     @GetMapping("/statistics/region-stock")
