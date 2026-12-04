@@ -1,4 +1,4 @@
-const views = ['regions', 'monitor', 'warnings', 'resources', 'operations', 'reports', 'accounts'] as const;
+const views = ['regions', 'monitor', 'warnings', 'resources', 'operations', 'reports', 'accounts', 'feedback'] as const;
 export type View = typeof views[number];
 export type Params = Record<string, string>;
 export function href(view: View, params: Params = {}) {

@@ -92,7 +92,9 @@ function History({ params }: { params: Params }) {
 }
 
 function DeviceTimeline({ params, id, account }: { params: Params; id: string; account: AccountProfile }) {
-  const devices = useQuery(useCallback((signal: AbortSignal) => api.devices({}, signal), []));
+  const asOf = params.asOf;
+  const devices = useQuery(useCallback((signal: AbortSignal) => api.devices({ asOf }, signal), [asOf]));
+  const regions = useQuery(regionChoices);
   const state = useQuery(useCallback((signal: AbortSignal) => api.deviceStatus(id, {
     ...pagination(params), from: params.from, to: params.to,
   }, signal), [params, id]));
@@ -100,6 +102,7 @@ function DeviceTimeline({ params, id, account }: { params: Params; id: string; a
   const device = devices.data?.find((row) => row.deviceId === id);
   const personId = account.personId;
   const canRecord = device && !device.virtual && personId && state.data?.actions?.includes('recordMaintenance');
+  const currentRegion = regions.data?.find((row) => row.id === device?.regionId)?.name;
 
   return <>
     <a className="domain-back" href={href('operations', { tab: 'devices', regionId: params.regionId ?? '' })}>← 返回设备清单</a>
@@ -113,7 +116,29 @@ function DeviceTimeline({ params, id, account }: { params: Params; id: string; a
           {canRecord && <Button type="primary" onClick={() => setComposing(true)}>登记维护</Button>}
         </div>
       </div>
-      <DomainFilters view="operations" defaults={{ tab: 'devices', deviceId: id, regionId: params.regionId ?? '' }}>
+      <section className="deployment-history">
+        <h2>设备归属</h2>
+        <form className="domain-actions" onSubmit={(event) => {
+          event.preventDefault();
+          const value = String(new FormData(event.currentTarget).get('asOf') ?? '');
+          const date = new Date(value + 'Z');
+          if (Number.isFinite(date.getTime())) go('operations', { ...params, asOf: date.toISOString() });
+        }}>
+          <label className="domain-field">历史查询时点（UTC）<Input name="asOf" type="datetime-local" step="1"
+            defaultValue={asOf?.slice(0, 19)} required /></label>
+          <Button htmlType="submit">查询历史归属</Button>
+          {asOf && <a href={href('operations', { ...params, asOf: '' })}>返回当前时点</a>}
+        </form>
+        <Result state={devices}>{() => device ? <dl className="domain-facts">
+          <div><dt>当前归属片区</dt><dd>{currentRegion ?? device.regionId}</dd></div>
+          <div><dt>{asOf ? '查询时点的部署片区' : '当前部署片区'}</dt>
+            <dd>{device.deployedRegionName ?? device.deployedRegionId ?? '该时点无部署记录'}</dd></div>
+          {device.startAt && <div><dt>部署开始（UTC）</dt><dd><UtcTime value={device.startAt} /></dd></div>}
+          {device.endAt && <div><dt>部署结束（UTC，不含）</dt><dd><UtcTime value={device.endAt} /></dd></div>}
+        </dl> : <p>当前账号的设备清单中没有此设备。</p>}</Result>
+      </section>
+      <h2>状态时间线</h2>
+      <DomainFilters view="operations" defaults={{ tab: 'devices', deviceId: id, regionId: params.regionId ?? '', asOf: asOf ?? '' }}>
         <TimeFields params={params} />
       </DomainFilters>
       {!params.from && !params.to && <p className="range">默认查询最近 24 小时。可选历史时段查阅较早的状态。</p>}

@@ -13,6 +13,7 @@ import { Result, useQuery } from './query';
 const Warnings = lazy(() => import('./pages/Warnings'));
 const Resources = lazy(() => import('./pages/Resources'));
 const Operations = lazy(() => import('./pages/Operations'));
+const Feedback = lazy(() => import('./pages/Feedback'));
 
 const titles: Record<View, string> = {
   accounts: '账号管理',
@@ -22,11 +23,14 @@ const titles: Record<View, string> = {
   resources: '资源管理',
   operations: '设备运维',
   reports: '统计报表',
+  feedback: '公众反馈',
 };
 function Workspace({ account }: { account: AccountProfile }) {
   const admin = account.roles.includes('SYS_ADMIN');
   const ranger = !admin && account.roles.includes('RANGER');
-  const home: View = admin
+  const publicUser = account.roles.includes('PUBLIC');
+  const publicOnly = publicUser && !account.roles.some((role) => role !== 'PUBLIC');
+  const home: View = publicOnly ? 'feedback' : admin
     ? 'accounts'
     : account.roles.includes('DATA_ADMIN')
       ? 'reports'
@@ -40,7 +44,8 @@ function Workspace({ account }: { account: AccountProfile }) {
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
   }, [home]);
-  const { view, params } = locationState;
+  const view = publicOnly ? 'feedback' : locationState.view;
+  const params = view === locationState.view ? locationState.params : {};
   useEffect(() => {
     document.title = titles[view] + ' · 智慧林草系统';
   }, [view]);
@@ -51,7 +56,7 @@ function Workspace({ account }: { account: AccountProfile }) {
           <b className="brand">智慧林草系统</b>
           <nav className="primary" aria-label="主导航">
             {(Object.keys(titles) as View[])
-              .filter((key) => key !== 'accounts' || admin)
+              .filter((key) => key === 'feedback' ? publicUser : !publicOnly && (key !== 'accounts' || admin))
               .map((key) => (
                 <a key={key} aria-current={view === key ? 'page' : undefined} href={href(key)}>
                   {key === 'regions' && ranger ? '我的管护片区' : titles[key]}
@@ -68,7 +73,9 @@ function Workspace({ account }: { account: AccountProfile }) {
       </header>
       <main className="workspace" key={href(view, params)}>
         <Suspense fallback={<p role="status">正在加载页面…</p>}>
-          {view === 'accounts' ? (
+          {view === 'feedback' ? (
+            publicUser ? <Feedback params={params} account={account} /> : <h1>公众反馈仅向公众账号开放</h1>
+          ) : view === 'accounts' ? (
             admin ? (
               <Accounts params={params} />
             ) : (

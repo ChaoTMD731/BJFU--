@@ -17,7 +17,8 @@ export function useCommand() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | Error>();
 
-  async function run<T>(body: object, send: (key: string) => Promise<T>): Promise<T | undefined> {
+  async function run<T>(body: object, send: (key: string) => Promise<T>,
+    unknownErrorMessage = '连接失败，可重试本次提交。'): Promise<T | undefined> {
     if (inFlight.current) return;
     const payload = JSON.stringify(body);
     if (last.current?.payload !== payload) {
@@ -31,7 +32,7 @@ export function useCommand() {
       last.current = undefined;
       return result;
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause : new Error('连接失败，可重试本次提交。'));
+      setError(cause instanceof ApiError ? cause : new Error(unknownErrorMessage));
     } finally {
       inFlight.current = false;
       setBusy(false);

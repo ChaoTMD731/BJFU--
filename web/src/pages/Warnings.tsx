@@ -7,6 +7,7 @@ import { NamedFilter } from '../choices';
 import { href, type Params } from '../navigation';
 import { Heading, Pager, Result, pagination, tableLocale, TimeFields, useQuery } from '../query';
 import { CommandError, DomainFilters, DomainTabs, SelectField, UtcTime } from './DomainControls';
+import { FeedbackReview } from './Feedback';
 import { useCommand } from './useCommand';
 
 const hazards: Record<string, string> = { FIRE: '火险', DROUGHT: '干旱', PEST: '病虫害' };
@@ -158,15 +159,18 @@ function WarningDetail({ id, account }: { id: string; account: AccountProfile })
 
 export default function Warnings({ params, account }: { params: Params; account: AccountProfile }) {
   const { warnId, ...listParams } = params;
-  const active = params.tab === 'rules' ? 'rules' : 'records';
+  const canReview = account.roles.includes('DATA_ADMIN');
+  const availableTabs = canReview ? [...tabs, ['feedback', '公众反馈核实'] as const] : tabs;
+  const active = availableTabs.find(([key]) => key === params.tab)?.[0] ?? 'records';
   return <>
     <Heading title="灾害预警">查看触发依据、通知送达和现场处置进度。</Heading>
     {warnId ? <>
       <a className="domain-back" href={href('warnings', listParams)}>← 返回预警记录</a>
       <WarningDetail id={warnId} account={account} />
     </> : <>
-      <DomainTabs view="warnings" active={active} tabs={tabs} />
-      {active === 'rules' ? <Rules params={params} /> : <RecordList params={params} />}
+      <DomainTabs view="warnings" active={active} tabs={availableTabs} />
+      {active === 'rules' ? <Rules params={params} /> : active === 'feedback'
+        ? <FeedbackReview params={params} /> : <RecordList params={params} />}
     </>}
   </>;
 }

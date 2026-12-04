@@ -1,7 +1,8 @@
 import { clearSession, getToken } from '../auth';
 import type { AccountProfile } from '../auth';
 import type {
-  DeviceStatus, MaintenanceInput, MaintenanceItem, OfflineDevice, RegionStock, ResourceApplication,
+  DeviceStatus, FeedbackDecision, FeedbackInput, FeedbackItem, MaintenanceInput, MaintenanceItem,
+  OfflineDevice, RegionStock, ResourceApplication,
   ResourceApplicationDetail, ResourceApplicationInput, ResourceChange, ResourceItem,
   ResourceSummary, ReviewDecision, WarnDetail, WarnNotifications, WarnRecord, WarnRule,
 } from './domainTypes';
@@ -154,6 +155,16 @@ export const api = {
     request<WarnNotifications>('warn/records/' + encodeURIComponent(id) + '/notifications', { signal }),
   handleWarning: (id: string, body: { handleStatus: 'PROCESSING' | 'CLOSED'; handlerId: string; handleResult?: string }, key: string) =>
     command<WarnDetail>('warn/records/' + encodeURIComponent(id) + '/handle', 'PATCH', body, key),
+  feedbackQueue: (q: Filters, signal: AbortSignal) => list<FeedbackItem>('warn/public-reports', q, signal),
+  feedbackDetail: (id: string, signal: AbortSignal) =>
+    request<FeedbackItem>('warn/public-reports/' + encodeURIComponent(id), { signal }),
+  submitFeedback: (body: FeedbackInput) => request<FeedbackItem>('warn/public-reports', {
+    method: 'POST', body: JSON.stringify(body),
+  }),
+  reviewFeedback: (id: string, body: { decision: FeedbackDecision; reason?: string }) =>
+    request<FeedbackItem>('warn/public-reports/' + encodeURIComponent(id) + '/review', {
+      method: 'PATCH', body: JSON.stringify(body),
+    }),
   resources: (q: Filters, s: AbortSignal) => list<ResourceItem>('res/resources', q, s),
   resourceChanges: (q: Filters, s: AbortSignal) => list<ResourceChange>('res/changes', q, s),
   regionStock: (q: Filters, s: AbortSignal) =>

@@ -47,6 +47,8 @@ export interface CoreDevice {
   deviceName: string;
   deviceType: 'SENSOR' | 'CAMERA' | 'ALARM';
   regionId: string;
+  deployedRegionId?: string | null;
+  deployedRegionName?: string | null;
   deploymentId?: string | null;
   startAt?: string | null;
   endAt?: string | null;

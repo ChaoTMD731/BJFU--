@@ -61,6 +61,38 @@ export interface WarnNotifications {
   ackedCount: number;
 }
 
+export type FeedbackType = 'FIRE' | 'PEST' | 'ILLEGAL' | 'OTHER';
+export type FeedbackStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'CONVERTED';
+export type FeedbackDecision = 'ACCEPT' | 'REJECT';
+
+export interface FeedbackInput {
+  reportType: FeedbackType;
+  description: string;
+  regionId?: string;
+  reporterName?: string;
+  reporterPhone?: string;
+  longitude?: number;
+  latitude?: number;
+}
+
+export interface FeedbackItem {
+  reportId: string;
+  reportCode: string;
+  reportType: FeedbackType;
+  reportStatus: FeedbackStatus;
+  description: string;
+  regionName?: string | null;
+  reporterName?: string | null;
+  reporterPhone?: string | null;
+  longitude?: number | null;
+  latitude?: number | null;
+  reviewedByName?: string | null;
+  reviewedAt?: string | null;
+  reviewNote?: string | null;
+  createdAt: string;
+  actions: ('accept' | 'reject')[];
+}
+
 export type ResourceType = 'TREE' | 'GRASS';
 export type GrowthStatus = 'SEEDLING' | 'GROWING' | 'MATURE';
 export type ChangeKind = 'INCREASE' | 'DECREASE' | 'MIGRATE' | 'STATUS_UPDATE';
