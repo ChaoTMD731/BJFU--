@@ -22,7 +22,13 @@ public final class GeoDtos {
                          BigDecimal rangeMin, BigDecimal rangeMax) {
     }
 
+    /**
+     * 设备目录项。
+     * regionId = 设备当前归属片区（install_region_id，语义保持不变）；
+     * deployedRegionId/Name = asOf 时刻生效部署所属片区（时态字段，回答"当时在哪个区"）。
+     */
     public record Device(String deviceId, String deviceName, String deviceType, String regionId,
+                         String deployedRegionId, String deployedRegionName,
                          String deploymentId, String startAt, String endAt,
                          BigDecimal longitude, BigDecimal latitude,
                          String coordinateSource, BigDecimal precisionM, Boolean virtual,

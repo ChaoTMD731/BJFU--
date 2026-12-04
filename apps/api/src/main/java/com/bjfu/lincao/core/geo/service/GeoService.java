@@ -121,7 +121,8 @@ public class GeoService {
 
         private GeoDtos.Device toDto() {
             return new GeoDtos.Device(row.getDeviceId(), row.getDeviceName(), row.getDeviceType(),
-                    row.getRegionId(), row.getDeploymentId(), row.getStartAt(), row.getEndAt(),
+                    row.getRegionId(), row.getDeployedRegionId(), row.getDeployedRegionName(),
+                    row.getDeploymentId(), row.getStartAt(), row.getEndAt(),
                     row.getLongitude(), row.getLatitude(), row.getCoordinateSource(),
                     row.getPrecisionM(), Boolean.TRUE.equals(row.getVirtual()), List.copyOf(sensors));
         }

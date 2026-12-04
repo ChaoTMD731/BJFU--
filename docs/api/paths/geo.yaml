@@ -71,6 +71,14 @@ components:
           enum: [SENSOR, CAMERA, ALARM]
         regionId:
           type: string
+          description: 设备当前归属片区（install_region_id，语义不变）
+        deployedRegionId:
+          type: string
+          nullable: true
+          description: asOf 时刻生效部署所属片区（历史归属）；无部署记录时为空
+        deployedRegionName:
+          type: string
+          nullable: true
         deploymentId:
           type: string
           nullable: true

@@ -917,6 +917,84 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorBody'
 
+  /api/v1/warn/public-reports/{reportId}:
+    get:
+      tags: [warn]
+      summary: 公众反馈详情（提交人可查，或数据管理员范围内）
+      operationId: getPublicReport
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 反馈详情
+          content:
+            application/json:
+              schema:
+                $ref: './paths/warn.yaml#/components/schemas/PublicReportItem'
+        '404':
+          description: 不可见或不存在（WARN_0404）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/warn/public-reports/{reportId}/review:
+    patch:
+      tags: [warn]
+      summary: 核实公众反馈（接受/退回，仅数据管理员）
+      description: |
+        仅 PENDING 可核实；退回必须给原因；并发重复决策返回 409；转预警留到下一轮。
+      operationId: reviewPublicReport
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './paths/warn.yaml#/components/schemas/PublicReportReview'
+      responses:
+        '200':
+          description: 核实后的详情
+          content:
+            application/json:
+              schema:
+                $ref: './paths/warn.yaml#/components/schemas/PublicReportItem'
+        '400':
+          description: 参数不合法（如退回缺原因）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '403':
+          description: 非数据管理员（WARN_0403）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: 不可见或不存在（WARN_0404）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: 已核实（WARN_0409）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
 components:
   securitySchemes:
     bearerAuth:

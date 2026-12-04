@@ -655,6 +655,74 @@ components:
           type: string
           nullable: true
 
+
+    # ===== 公众反馈（V020，2026-12-04 补齐） =====
+    PublicReportCreate:
+      type: object
+      required: [reportType, description]
+      properties:
+        reportType:
+          type: string
+          enum: [FIRE, PEST, ILLEGAL, OTHER]
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+        reporterName:
+          type: string
+          nullable: true
+        reporterPhone:
+          type: string
+          nullable: true
+        regionId:
+          type: string
+          nullable: true
+        longitude:
+          type: number
+          nullable: true
+        latitude:
+          type: number
+          nullable: true
+
+    PublicReportReview:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [ACCEPT, REJECT]
+        reason:
+          type: string
+          maxLength: 255
+          description: 退回（REJECT）必填
+
+    PublicReportItem:
+      type: object
+      required: [reportId, reportCode, orgId, reportType, description, reportStatus, createdAt, actions]
+      properties:
+        reportId: { type: string }
+        reportCode: { type: string, example: PUB-20261204-00012 }
+        orgId: { type: string }
+        reporterName: { type: string, nullable: true }
+        reporterPhone: { type: string, nullable: true }
+        regionId: { type: string, nullable: true }
+        regionName: { type: string, nullable: true }
+        longitude: { type: number, nullable: true }
+        latitude: { type: number, nullable: true }
+        reportType: { type: string, enum: [FIRE, PEST, ILLEGAL, OTHER] }
+        description: { type: string }
+        reportStatus: { type: string, enum: [PENDING, ACCEPTED, REJECTED, CONVERTED] }
+        convertedWarnId: { type: string, nullable: true }
+        reviewedBy: { type: string, nullable: true }
+        reviewedByName: { type: string, nullable: true }
+        reviewedAt: { type: string, format: date-time, nullable: true }
+        reviewNote: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        actions:
+          type: array
+          items: { type: string, enum: [accept, reject] }
+          description: 仅数据管理员在 PENDING 时返回
+
     PublicReportPage:
       type: object
       required: [items, total, page, size]
@@ -662,10 +730,7 @@ components:
         items:
           type: array
           items:
-            $ref: '#/components/schemas/PublicReport'
-        total:
-          type: integer
-        page:
-          type: integer
-        size:
-          type: integer
+            $ref: '#/components/schemas/PublicReportItem'
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }

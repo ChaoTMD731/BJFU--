@@ -40,6 +40,20 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_FOUND, "COMMON_0404", "请求的接口不存在");
     }
 
+    /** 请求体格式/类型不对：回 415 而不是兜底 500。 */
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorBody> handleMediaType(
+            org.springframework.web.HttpMediaTypeNotSupportedException ex) {
+        return build(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "COMMON_0415", "请求体类型不支持，请使用 application/json");
+    }
+
+    /** 请求体缺失或 JSON 解析失败：回 400。 */
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorBody> handleUnreadable(
+            org.springframework.http.converter.HttpMessageNotReadableException ex) {
+        return build(HttpStatus.BAD_REQUEST, "COMMON_0400", "请求体缺失或 JSON 格式错误");
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorBody> handleOther(Exception ex) {
         // 不外泄堆栈，但必须留日志，否则线上只能看到"服务内部错误"

@@ -38,6 +38,8 @@ public interface GeoMapper {
                    d.device_name        AS deviceName,
                    d.device_type        AS deviceType,
                    d.install_region_id  AS regionId,
+                   dep.region_id        AS deployedRegionId,
+                   dg.region_name       AS deployedRegionName,
                    dep.deploy_id        AS deploymentId,
                    DATE_FORMAT(dep.start_at, '%Y-%m-%dT%H:%i:%sZ') AS startAt,
                    DATE_FORMAT(dep.end_at,   '%Y-%m-%dT%H:%i:%sZ') AS endAt,
@@ -57,6 +59,7 @@ public interface GeoMapper {
                      ON dep.device_id = d.device_id
                     AND dep.start_at &lt;= COALESCE(#{asOf}, UTC_TIMESTAMP())
                     AND (dep.end_at IS NULL OR dep.end_at &gt; COALESCE(#{asOf}, UTC_TIMESTAMP()))
+              LEFT JOIN core_region dg ON dg.region_id = dep.region_id
               LEFT JOIN core_device_location l
                      ON l.device_id = d.device_id
                     AND l.valid_from &lt;= COALESCE(#{asOf}, UTC_TIMESTAMP())
@@ -107,6 +110,8 @@ public interface GeoMapper {
         private String deviceName;
         private String deviceType;
         private String regionId;
+        private String deployedRegionId;
+        private String deployedRegionName;
         private String deploymentId;
         private String startAt;
         private String endAt;
@@ -129,6 +134,10 @@ public interface GeoMapper {
         public void setDeviceType(String deviceType) { this.deviceType = deviceType; }
         public String getRegionId() { return regionId; }
         public void setRegionId(String regionId) { this.regionId = regionId; }
+        public String getDeployedRegionId() { return deployedRegionId; }
+        public void setDeployedRegionId(String deployedRegionId) { this.deployedRegionId = deployedRegionId; }
+        public String getDeployedRegionName() { return deployedRegionName; }
+        public void setDeployedRegionName(String deployedRegionName) { this.deployedRegionName = deployedRegionName; }
         public String getDeploymentId() { return deploymentId; }
         public void setDeploymentId(String deploymentId) { this.deploymentId = deploymentId; }
         public String getStartAt() { return startAt; }
