@@ -217,4 +217,75 @@ public interface ResMapper {
                       @Param("changeType") String changeType,
                       @Param("changeKind") String changeKind,
                       @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    // 注意：不能用 @DataScope —— 它会把条件追加到 SQL 末尾，而 FOR UPDATE 必须在最后。
+    // 这里显式按登录账号的组织路径（org_path 前缀）过滤，语义与 @DataScope 一致。
+    @Select("""
+            SELECT resource_id   AS resourceId,
+                   resource_type AS resourceType,
+                   growth_status AS growthStatus,
+                   region_id     AS regionId,
+                   org_id        AS orgId,
+                   quantity      AS quantity,
+                   area_ha       AS areaHa
+              FROM res_resource
+             WHERE resource_id = #{resourceId}
+               AND org_id IN (SELECT org_id FROM core_org WHERE org_path LIKE CONCAT(#{orgPath}, '%'))
+             FOR UPDATE
+            """)
+    ResRowForUpdate selectForUpdate(@Param("resourceId") long resourceId, @Param("orgPath") String orgPath);
+
+    @org.apache.ibatis.annotations.Update("UPDATE res_resource SET growth_status = #{growthStatus}, updated_at = UTC_TIMESTAMP() WHERE resource_id = #{resourceId}")
+    int updateGrowth(@Param("resourceId") long resourceId, @Param("growthStatus") String growthStatus);
+
+    @org.apache.ibatis.annotations.Select("SELECT COUNT(*) FROM res_resource_change WHERE batch_id = #{batchId}")
+    long countBatch(@Param("batchId") String batchId);
+
+    @org.apache.ibatis.annotations.Select("SELECT change_id FROM res_resource_change WHERE batch_id = #{batchId} ORDER BY change_id")
+    java.util.List<String> changeIdsOfBatch(@Param("batchId") String batchId);
+
+    @org.apache.ibatis.annotations.Insert("""
+            INSERT INTO res_resource_change
+              (change_id, resource_id, org_id, resource_type, change_type, change_reason,
+               quantity_before, quantity_after, area_before_ha, area_after_ha,
+               growth_before, growth_after, region_before, region_after,
+               changed_at, operator_id, batch_id)
+            VALUES
+              (#{changeId}, #{resourceId}, #{orgId}, #{resourceType}, 'UPDATE', #{reason},
+               #{quantity}, #{quantity}, #{areaHa}, #{areaHa},
+               #{growthBefore}, #{growthAfter}, #{regionId}, #{regionId},
+               UTC_TIMESTAMP(), #{operatorId}, #{batchId})
+            """)
+    int insertBatchChange(@Param("changeId") long changeId, @Param("resourceId") long resourceId,
+                          @Param("orgId") long orgId, @Param("resourceType") String resourceType,
+                          @Param("reason") String reason,
+                          @Param("quantity") Integer quantity, @Param("areaHa") java.math.BigDecimal areaHa,
+                          @Param("growthBefore") String growthBefore, @Param("growthAfter") String growthAfter,
+                          @Param("regionId") long regionId, @Param("operatorId") long operatorId,
+                          @Param("batchId") String batchId);
+
+    class ResRowForUpdate {
+        private String resourceId;
+        private String resourceType;
+        private String growthStatus;
+        private String regionId;
+        private String orgId;
+        private Integer quantity;
+        private java.math.BigDecimal areaHa;
+
+        public String getResourceId() { return resourceId; }
+        public void setResourceId(String resourceId) { this.resourceId = resourceId; }
+        public String getResourceType() { return resourceType; }
+        public void setResourceType(String resourceType) { this.resourceType = resourceType; }
+        public String getGrowthStatus() { return growthStatus; }
+        public void setGrowthStatus(String growthStatus) { this.growthStatus = growthStatus; }
+        public String getRegionId() { return regionId; }
+        public void setRegionId(String regionId) { this.regionId = regionId; }
+        public String getOrgId() { return orgId; }
+        public void setOrgId(String orgId) { this.orgId = orgId; }
+        public Integer getQuantity() { return quantity; }
+        public void setQuantity(Integer quantity) { this.quantity = quantity; }
+        public java.math.BigDecimal getAreaHa() { return areaHa; }
+        public void setAreaHa(java.math.BigDecimal areaHa) { this.areaHa = areaHa; }
+    }
 }

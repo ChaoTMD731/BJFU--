@@ -25,6 +25,13 @@ public final class ResDtos {
                               Integer totalQuantity, BigDecimal totalAreaHa, String lastUpdatedAt) {
     }
 
+    /** 批量改生长状态：最多 100 条，一个事务写 N 条变动。 */
+    public record BatchStatusRequest(java.util.List<String> resourceIds, String growthStatus, String reason) {
+    }
+
+    public record BatchStatusResult(String batchId, int updated, java.util.List<String> changeIds) {
+    }
+
     public record Change(String changeId, String resourceId, String resourceCode, String speciesName,
                          String resourceType, String changeType, String changeKind, String changeReason,
                          Integer quantityBefore, Integer quantityAfter,

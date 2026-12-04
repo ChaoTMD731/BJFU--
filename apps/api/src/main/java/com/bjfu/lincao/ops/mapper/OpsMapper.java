@@ -123,4 +123,82 @@ public interface OpsMapper {
     long countMaintenances(@Param("deviceId") Long deviceId,
                            @Param("maintenanceType") String maintenanceType,
                            @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    @org.apache.ibatis.annotations.Insert("""
+            INSERT INTO ops_maintenance
+              (maintenance_id, maintenance_code, device_id, maintenance_type, planned_at,
+               started_at, finished_at, maintainer_id, before_status, after_status,
+               content, result, cost)
+            VALUES
+              (#{maintenanceId}, #{maintenanceCode}, #{deviceId}, #{maintenanceType}, #{plannedAt},
+               #{startedAt}, #{finishedAt}, #{maintainerId}, #{beforeStatus}, #{afterStatus},
+               #{content}, #{result}, #{cost})
+            """)
+    int insertMaintenance(@Param("maintenanceId") long maintenanceId,
+                          @Param("maintenanceCode") String maintenanceCode,
+                          @Param("deviceId") long deviceId,
+                          @Param("maintenanceType") String maintenanceType,
+                          @Param("plannedAt") LocalDateTime plannedAt,
+                          @Param("startedAt") LocalDateTime startedAt,
+                          @Param("finishedAt") LocalDateTime finishedAt,
+                          @Param("maintainerId") long maintainerId,
+                          @Param("beforeStatus") String beforeStatus,
+                          @Param("afterStatus") String afterStatus,
+                          @Param("content") String content,
+                          @Param("result") String result,
+                          @Param("cost") java.math.BigDecimal cost);
+
+    @Select("SELECT COUNT(*) FROM ops_maintenance WHERE device_id = #{deviceId} AND started_at = #{startedAt}")
+    long countDeviceStart(@Param("deviceId") long deviceId, @Param("startedAt") LocalDateTime startedAt);
+
+    @Select("""
+            SELECT run_status
+              FROM ops_device_status
+             WHERE device_id = #{deviceId} AND collect_at <= #{at}
+             ORDER BY collect_at DESC
+             LIMIT 1
+            """)
+    String statusAt(@Param("deviceId") long deviceId, @Param("at") LocalDateTime at);
+
+    @org.apache.ibatis.annotations.Insert("""
+            INSERT INTO sys_sequence (seq_name, next_val) VALUES ('MNT', 1)
+            ON DUPLICATE KEY UPDATE next_val = next_val + 1
+            """)
+    int bumpMntSequence();
+
+    @Select("SELECT next_val FROM sys_sequence WHERE seq_name = 'MNT'")
+    Long mntSequence();
+
+    @Select("""
+            SELECT COUNT(*)
+              FROM core_device d
+             WHERE d.device_id = #{deviceId}
+               AND d.install_region_id IN (
+                   SELECT region_id FROM core_region
+                    WHERE org_id IN (SELECT org_id FROM core_org WHERE org_path LIKE CONCAT(#{orgPath}, '%')))
+            """)
+    long countDevice(@Param("deviceId") long deviceId, @Param("orgPath") String orgPath);
+
+    @Select("""
+            SELECT m.maintenance_id   AS maintenanceId,
+                   m.maintenance_code AS maintenanceCode,
+                   m.device_id        AS deviceId,
+                   d.device_code      AS deviceCode,
+                   d.device_name      AS deviceName,
+                   m.maintenance_type AS maintenanceType,
+                   DATE_FORMAT(m.started_at,  '%Y-%m-%dT%H:%i:%sZ') AS startedAt,
+                   DATE_FORMAT(m.finished_at, '%Y-%m-%dT%H:%i:%sZ') AS finishedAt,
+                   m.maintainer_id    AS maintainerId,
+                   p.person_name      AS maintainerName,
+                   m.before_status    AS beforeStatus,
+                   m.after_status     AS afterStatus,
+                   m.content          AS content,
+                   m.result           AS result,
+                   m.cost             AS cost
+              FROM ops_maintenance m
+              JOIN core_device d ON d.device_id = m.device_id
+              LEFT JOIN core_person p ON p.person_id = m.maintainer_id
+             WHERE m.maintenance_id = #{maintenanceId}
+            """)
+    OpsDtos.Maintenance maintenanceById(@Param("maintenanceId") long maintenanceId);
 }

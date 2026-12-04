@@ -23,9 +23,95 @@ public class OpsService {
     private static final int MAX_SIZE = 100;
 
     private final OpsMapper mapper;
+    private final com.bjfu.lincao.platform.service.AccountManagement accounts;
 
-    public OpsService(OpsMapper mapper) {
+    public OpsService(OpsMapper mapper, com.bjfu.lincao.platform.service.AccountManagement accounts) {
         this.mapper = mapper;
+        this.accounts = accounts;
+    }
+
+    /**
+     * 登记巡检/维修：beforeStatus 省略时按"开始时刻的最近一条状态"自动回填。
+     * 同一设备同一开始时刻唯一（防重复派工）。
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public OpsDtos.Maintenance createMaintenance(OpsDtos.MaintenanceCreate request) {
+        if (request == null || request.deviceId() == null || request.deviceId().isBlank()) {
+            throw new IllegalArgumentException("deviceId 必填");
+        }
+        long deviceId = parseId(request.deviceId(), "deviceId");
+        String type = request.maintenanceType() == null ? null : request.maintenanceType().trim().toUpperCase();
+        if (!"INSPECT".equals(type) && !"REPAIR".equals(type) && !"REPLACE".equals(type)) {
+            throw new IllegalArgumentException("maintenanceType 只支持 INSPECT / REPAIR / REPLACE");
+        }
+        LocalDateTime startedAt = parseUtc(request.startedAt(), "startedAt");
+        if (startedAt == null) {
+            throw new IllegalArgumentException("startedAt 必填（ISO-8601 UTC）");
+        }
+        String content = request.content() == null ? "" : request.content().trim();
+        if (content.isEmpty() || content.length() > 500) {
+            throw new IllegalArgumentException("content 必填且不超过 500 字");
+        }
+        long maintainerId = parseId(request.maintainerId(), "maintainerId");
+        if (mapper.countDevice(deviceId,
+                com.bjfu.lincao.common.security.UserContext.require().orgPath()) == 0) {
+            throw new BusinessException(HttpStatus.NOT_FOUND, "OPS_0404", "找不到该设备");
+        }
+        if (mapper.countDeviceStart(deviceId, startedAt) > 0) {
+            throw new BusinessException(HttpStatus.CONFLICT, "OPS_0409",
+                    "同一设备同一开始时刻已有维护记录，请勿重复派工");
+        }
+        String before = emptyToNull(request.beforeStatus());
+        if (before == null) {
+            before = mapper.statusAt(deviceId, startedAt);
+        }
+        String after = emptyToNull(request.afterStatus());
+        String result = request.result() == null || request.result().isBlank()
+                ? "DONE" : request.result().trim().toUpperCase();
+        if (!"DONE".equals(result) && !"PARTIAL".equals(result) && !"FAILED".equals(result)) {
+            throw new IllegalArgumentException("result 只支持 DONE / PARTIAL / FAILED");
+        }
+        if ("REPLACE".equals(type) && after == null) {
+            throw new IllegalArgumentException("REPLACE 必须给出 afterStatus（更换后的状态）");
+        }
+        mapper.bumpMntSequence();
+        Long seq = mapper.mntSequence();
+        String code = "MNT-" + startedAt.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
+                + "-" + String.format("%05d", seq == null ? 1 : seq);
+        long newId = com.bjfu.lincao.common.IdGen.next();
+        try {
+            mapper.insertMaintenance(newId, code, deviceId, type,
+                    parseUtc(request.plannedAt(), "plannedAt"), startedAt,
+                    parseUtc(request.finishedAt(), "finishedAt"), maintainerId,
+                    before, after, content, result, request.cost());
+        } catch (org.springframework.dao.DataAccessException ex) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "OPS_0422",
+                    "维护记录校验失败：" + rootMessage(ex));
+        }
+        return findMaintenance(newId);
+    }
+
+    /** 读取单条维护记录（内部用，返回与列表同结构）。 */
+    public OpsDtos.Maintenance findMaintenance(long maintenanceId) {
+        return mapper.maintenanceById(maintenanceId);
+    }
+
+    private String rootMessage(Throwable ex) {
+        Throwable t = ex;
+        while (t.getCause() != null && t != t.getCause()) {
+            t = t.getCause();
+        }
+        String msg = t.getMessage();
+        return msg == null ? "数据库规则校验失败" : msg;
+    }
+
+    /** 角色校验：RANGER / DATA_ADMIN / SYS_ADMIN 可登记。 */
+    public void requireWriteRole() {
+        com.bjfu.lincao.common.security.CurrentUser user =
+                com.bjfu.lincao.common.security.UserContext.require();
+        if (!user.hasRole("RANGER") && !user.hasRole("DATA_ADMIN") && !user.hasRole("SYS_ADMIN")) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "OPS_0403", "当前角色无权登记维护");
+        }
     }
 
     public PageResult<OpsDtos.DeviceStatus> statuses(String deviceIdText, String from, String to,

@@ -72,6 +72,10 @@ public final class WarnDtos {
         public List<String> getActions() { return actions; }
     }
 
+    /** 接警/结案请求：handlerId 必须是触发时刻该区域负责人之一（数据库触发器会再校验）。 */
+    public record HandleRequest(String handleStatus, String handlerId, String handleResult) {
+    }
+
     public record Notification(String notifyId, String warnId, String personId, String personName,
                                String channel, String recvStatus, String sentAt, String ackAt,
                                Integer retryCount) {

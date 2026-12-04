@@ -13,7 +13,7 @@ import com.bjfu.lincao.res.service.ResService;
 
 /**
  * 资源管理只读接口（P1 第二条链路）：台账、变更流水、两个统计。
- * 组织范围由 @DataScope 注入；写入接口（batch-status）留待后续。
+ * 组织范围由 @DataScope 注入；写入接口：批量改生长状态（一个事务写 N 条变动）。
  */
 @RestController
 @RequestMapping("/api/v1/res")
@@ -48,6 +48,13 @@ public class ResController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
         return service.changes(resourceId, regionId, resourceType, changeType, changeKind, from, to, page, size);
+    }
+
+    @org.springframework.web.bind.annotation.PostMapping("/resources/batch-status")
+    public ResDtos.BatchStatusResult batchStatus(
+            @org.springframework.web.bind.annotation.RequestBody ResDtos.BatchStatusRequest request,
+            @org.springframework.web.bind.annotation.RequestHeader(value = "Idempotency-Key", required = false) String key) {
+        return service.batchStatus(request, key);
     }
 
     @GetMapping("/statistics/region-stock")

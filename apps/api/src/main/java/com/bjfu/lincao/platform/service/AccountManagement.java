@@ -39,4 +39,9 @@ public class AccountManagement {
         accounts.setActive(id,active);
         return accounts.find(id);
     }
+
+    /** 供其它域取"当前账号对应的人员"，用于写操作的 operator/maintainer/handler。 */
+    public Long personIdOf(long accountId) {
+        return accounts.findPersonId(accountId);
+    }
 }

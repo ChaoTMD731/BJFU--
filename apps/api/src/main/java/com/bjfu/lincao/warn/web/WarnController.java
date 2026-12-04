@@ -50,6 +50,12 @@ public class WarnController {
         return service.detail(warnId);
     }
 
+    @org.springframework.web.bind.annotation.PatchMapping("/records/{warnId}/handle")
+    public WarnDtos.RecordDetail handle(@PathVariable String warnId,
+                                        @org.springframework.web.bind.annotation.RequestBody WarnDtos.HandleRequest request) {
+        return service.handle(warnId, request);
+    }
+
     @GetMapping("/records/{warnId}/notifications")
     public WarnDtos.NotificationList notifications(@PathVariable String warnId) {
         return service.notifications(warnId);

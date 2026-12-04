@@ -205,7 +205,21 @@ public interface WarnMapper {
         public void setWarnLevel(String warnLevel) { this.warnLevel = warnLevel; }
     }
 
-    class RuleRow {
+    
+    @org.apache.ibatis.annotations.Update("""
+            UPDATE warn_record
+               SET handle_status = #{handleStatus},
+                   handler_id    = #{handlerId},
+                   handle_result = #{handleResult},
+                   handled_at    = UTC_TIMESTAMP()
+             WHERE warn_id = #{warnId}
+            """)
+    int updateHandle(@Param("warnId") long warnId,
+                     @Param("handleStatus") String handleStatus,
+                     @Param("handlerId") long handlerId,
+                     @Param("handleResult") String handleResult);
+
+class RuleRow {
         private String ruleId;
         private String ruleCode;
         private String ruleName;

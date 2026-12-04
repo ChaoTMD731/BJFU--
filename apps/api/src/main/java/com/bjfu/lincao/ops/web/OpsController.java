@@ -53,6 +53,12 @@ public class OpsController {
         return service.maintenances(deviceId, maintenanceType, from, to, page, size);
     }
 
+    @org.springframework.web.bind.annotation.PostMapping("/maintenances")
+    public OpsDtos.Maintenance create(@org.springframework.web.bind.annotation.RequestBody OpsDtos.MaintenanceCreate request) {
+        service.requireWriteRole();
+        return service.createMaintenance(request);
+    }
+
     /** 离线设备列表（契约：{items,total}，无分页）。 */
     public record OfflineList(List<OpsDtos.OfflineDevice> items, int total) {
     }

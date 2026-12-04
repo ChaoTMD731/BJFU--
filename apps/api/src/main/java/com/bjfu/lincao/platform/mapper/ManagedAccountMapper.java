@@ -24,4 +24,7 @@ public interface ManagedAccountMapper {
     int setActive(@Param("id") long id, @Param("active") boolean active);
     @Select("SELECT session_version FROM platform_account WHERE account_id=#{id} AND is_active=1")
     Long activeVersion(long id);
+
+    @org.apache.ibatis.annotations.Select("SELECT person_id FROM platform_account WHERE account_id = #{accountId}")
+    Long findPersonId(@org.apache.ibatis.annotations.Param("accountId") long accountId);
 }

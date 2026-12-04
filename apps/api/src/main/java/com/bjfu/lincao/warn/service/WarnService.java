@@ -26,10 +26,12 @@ public class WarnService {
     private static final int MAX_SIZE = 100;
 
     private final WarnMapper mapper;
+    private final com.bjfu.lincao.platform.service.AccountManagement accounts;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public WarnService(WarnMapper mapper) {
+    public WarnService(WarnMapper mapper, com.bjfu.lincao.platform.service.AccountManagement accounts) {
         this.mapper = mapper;
+        this.accounts = accounts;
     }
 
     public PageResult<WarnDtos.RuleItem> rules(String hazardType, boolean activeOnly, int page, int size) {
@@ -63,6 +65,64 @@ public class WarnService {
         }
         return PageResult.of(items, mapper.countRecords(rid, emptyToNull(handleStatus),
                 emptyToNull(warnLevel), fromTime, toTime), page, size);
+    }
+
+
+    /**
+     * 接警 / 结案：PENDING→PROCESSING|CLOSED，PROCESSING→CLOSED。
+     * 处理人必须是触发时刻该区域负责人（数据库触发器 trg_warn_record_bu 兜底校验）。
+     */
+    public WarnDtos.RecordDetail handle(String warnIdText, WarnDtos.HandleRequest request) {
+        long warnId = parseId(warnIdText, "warnId");
+        requireWriteRole();
+        if (request == null || request.handleStatus() == null) {
+            throw new IllegalArgumentException("handleStatus 必填（PROCESSING 或 CLOSED）");
+        }
+        String status = request.handleStatus().trim().toUpperCase();
+        if (!"PROCESSING".equals(status) && !"CLOSED".equals(status)) {
+            throw new IllegalArgumentException("handleStatus 只支持 PROCESSING 或 CLOSED");
+        }
+        if (request.handlerId() == null || request.handlerId().isBlank()) {
+            throw new IllegalArgumentException("handlerId 必填（处理人必须是触发时刻该区域负责人）");
+        }
+        String result = request.handleResult() == null ? null : request.handleResult().trim();
+        if ("CLOSED".equals(status) && (result == null || result.length() < 2)) {
+            throw new IllegalArgumentException("结案必须填写 handleResult（至少 2 个字）");
+        }
+        // 可见性：查不到即 404（与不存在同响应）
+        WarnMapper.DetailRow current = mapper.detail(warnId);
+        if (current == null) {
+            throw new BusinessException(HttpStatus.NOT_FOUND, "WARN_0404", "找不到该预警记录");
+        }
+        try {
+            int updated = mapper.updateHandle(warnId, status, Long.parseLong(request.handlerId().trim()), result);
+            if (updated == 0) {
+                throw new BusinessException(HttpStatus.NOT_FOUND, "WARN_0404", "找不到该预警记录");
+            }
+        } catch (org.springframework.dao.DataAccessException ex) {
+            // 触发器：处理人不是触发时刻该区域负责人 / 状态机非法
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARN_0422",
+                    "处理失败：" + rootMessage(ex));
+        }
+        return detail(warnIdText);
+    }
+
+    /** 接警/结案的角色门槛：护林员、数据管理员、系统管理员。 */
+    private void requireWriteRole() {
+        com.bjfu.lincao.common.security.CurrentUser user =
+                com.bjfu.lincao.common.security.UserContext.require();
+        if (!user.hasRole("RANGER") && !user.hasRole("DATA_ADMIN") && !user.hasRole("SYS_ADMIN")) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "WARN_0403", "当前角色无权处理预警");
+        }
+    }
+
+    private String rootMessage(Throwable ex) {
+        Throwable t = ex;
+        while (t.getCause() != null && t != t.getCause()) {
+            t = t.getCause();
+        }
+        String msg = t.getMessage();
+        return msg == null ? "数据库规则校验失败" : msg;
     }
 
     public WarnDtos.RecordDetail detail(String warnIdText) {
@@ -126,7 +186,17 @@ public class WarnService {
      * 开放后由服务端按「角色 + 触发时刻该区域负责人」判定，前端只据此显示按钮。
      */
     private List<String> actions(WarnMapper.DetailRow row) {
-        return List.of();
+        com.bjfu.lincao.common.security.CurrentUser user = com.bjfu.lincao.common.security.UserContext.get();
+        if (user == null || row == null) {
+            return List.of();
+        }
+        boolean closed = "CLOSED".equals(row.getHandleStatus());
+        if (closed) {
+            return List.of();
+        }
+        boolean canHandle = user.hasRole("DATA_ADMIN") || user.hasRole("SYS_ADMIN")
+                || user.hasRole("RANGER");
+        return canHandle ? List.of("handle", "close") : List.of();
     }
 
     private JsonNode parseSnapshot(String raw) {
