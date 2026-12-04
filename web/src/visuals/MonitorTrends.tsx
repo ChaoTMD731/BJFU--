@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Grid } from 'antd';
 import { metricName, sourceName } from '../api/monitorLabels';
 import type { BucketSize, EnvBucket, EnvSeries, EnvStatistics } from '../api/types';
 
@@ -46,12 +47,18 @@ function TrendChart({ series, selected, start, end }: {
   start: number;
   end: number;
 }) {
+  const width = Grid.useBreakpoint().sm === false ? 380 : 705;
+  const height = 190;
+  const left = 53;
+  const right = width - 15;
+  const top = 14;
+  const bottom = height - 12;
   const groups = segments(series.buckets, start, end);
   const points = groups.flat();
   const min = points.length ? Math.min(...points.map((point) => point.min)) : 0;
   const max = points.length ? Math.max(...points.map((point) => point.max)) : 0;
-  const x = (stamp: number) => 53 + (stamp - start) / (end - start) * 637;
-  const y = (value: number) => 142 - (max === min ? .5 : (value - min) / (max - min)) * 120;
+  const x = (stamp: number) => left + (stamp - start) / (end - start) * (right - left);
+  const y = (value: number) => bottom - 4 - (max === min ? .5 : (value - min) / (max - min)) * (bottom - top - 12);
   const pointPath = (group: Point[], field: 'mean' | 'min' | 'max') =>
     group.map((point) => x(point.time).toFixed(2) + ' ' + y(point[field]).toFixed(2)).join(' L');
   const selectedBounds = bounds(selected, start, end);
@@ -60,14 +67,14 @@ function TrendChart({ series, selected, start, end }: {
   const last = bounds(series.buckets[series.buckets.length - 1], start, end);
 
   return (
-    <svg viewBox="0 0 705 158" role="img"
+    <svg viewBox={`0 0 ${width} ${height}`} role="img"
       aria-label={seriesLabel(series) + '，均值趋势和最小至最大范围，缺测断线，范围外留白'}>
-      <rect className="trend-covered" x={x(first.left)} y="14" width={x(last.right) - x(first.left)} height="132" />
+      <rect className="trend-covered" x={x(first.left)} y={top} width={x(last.right) - x(first.left)} height={bottom - top} />
       {series.buckets.filter((item) => item.avgValue == null).map((item) => {
         const { left, right } = bounds(item, start, end);
         return (
           <rect key={item.bucketAt} className={item.missingCnt ? 'trend-missing' : 'trend-no-value'}
-            x={x(left)} y="14" width={x(right) - x(left)} height="132">
+            x={x(left)} y={top} width={x(right) - x(left)} height={bottom - top}>
             <title>{labelTime(item.bucketAt) + ' UTC · ' + bucketStatus(item)}</title>
           </rect>
         );
@@ -75,7 +82,7 @@ function TrendChart({ series, selected, start, end }: {
       {points.length > 0 && [...new Set([min, (max + min) / 2, max])].map((tick) => (
         <g key={tick}>
           <text x="46" y={y(tick) + 4} textAnchor="end">{valueText(tick)}</text>
-          <line x1="53" x2="690" y1={y(tick)} y2={y(tick)} />
+          <line x1={left} x2={right} y1={y(tick)} y2={y(tick)} />
         </g>
       ))}
       {groups.map((group) => (
@@ -90,7 +97,7 @@ function TrendChart({ series, selected, start, end }: {
           {group.length === 1 && <circle cx={x(group[0].time)} cy={y(group[0].mean)} r="3" />}
         </g>
       ))}
-      <path className="trend-cursor" d={'M' + selectedX + ' 14 V146'} />
+      <path className="trend-cursor" d={`M${selectedX} ${top} V${bottom}`} />
       {selected.avgValue != null && <circle cx={selectedX} cy={y(selected.avgValue)} r="4.5" />}
     </svg>
   );
@@ -125,16 +132,16 @@ function Series({ series, bucket, from, to }: { series: EnvSeries; bucket: Bucke
         <h3>{metricName[series.metricType] ?? series.metricType} {series.unit && <small>{series.unit}</small>}</h3>
         <span className="trend-source">{sourceName[series.sourceType] ?? '未知来源'}</span>
       </div>
+      <div className="trend-legend"><span>均值</span><span>最小至最大</span><span className="missing-key">缺测</span></div>
+      <TrendChart series={series} selected={selected} start={start} end={end} />
+      <div className="axis"><span>{labelTime(from)}</span><span>{labelTime(to)} UTC</span></div>
+      {outsideCoverage && <p className="trend-gap">数据覆盖范围外留白。</p>}
       <dl className="series-stats chart-summary">
         <div><dt>后端返回</dt><dd>{series.buckets.length} 桶</dd></div>
         <div><dt>有效采样</dt><dd>{total.valid.toLocaleString()}</dd></div>
         <div><dt>无效采样</dt><dd>{total.invalid.toLocaleString()}</dd></div>
         <div><dt>覆盖期内缺测</dt><dd>{total.missingKnown ? total.missing.toLocaleString() : '未知'}</dd></div>
       </dl>
-      <div className="trend-legend"><span>均值</span><span>最小至最大</span><span className="missing-key">缺测</span></div>
-      <TrendChart series={series} selected={selected} start={start} end={end} />
-      <div className="axis"><span>{labelTime(from)}</span><span>{labelTime(to)} UTC</span></div>
-      {outsideCoverage && <p className="trend-gap">数据覆盖范围外留白。</p>}
       <label className="sample-read">
         <span>
           <strong>{labelTime(new Date(selectedBounds.left).toISOString())} 至 {labelTime(new Date(selectedBounds.right).toISOString())} UTC</strong>

@@ -75,6 +75,37 @@ async function reportArchive(id: string, signal: AbortSignal) {
   return { file: await response.blob(), name: declaredName ?? ('report-' + id + '.csv') };
 }
 
+const boundaryCacheDuration = 60000;
+type BoundaryRequest = { expiresAt: number; promise: Promise<RegionBoundary> };
+let boundarySession: { token: string | null; requests: Map<string, BoundaryRequest> } | undefined;
+
+async function boundary(id: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const token = getToken();
+  if (!boundarySession || boundarySession.token !== token) {
+    boundarySession = { token, requests: new Map() };
+  }
+  const { requests } = boundarySession;
+  const now = Date.now();
+  const existing = requests.get(id);
+  if (existing && existing.expiresAt > now) return existing.promise;
+  for (const [key, value] of requests) {
+    if (value.expiresAt <= now) requests.delete(key);
+  }
+
+  // 读取者自行丢弃已取消的结果，其他页面仍可等待这次请求。
+  const entry: BoundaryRequest = {
+    expiresAt: Infinity,
+    promise: request<RegionBoundary>('core/regions/' + encodeURIComponent(id) + '/boundary'),
+  };
+  requests.set(id, entry);
+  void entry.promise.then(
+    () => { entry.expiresAt = Date.now() + boundaryCacheDuration; },
+    () => { requests.delete(id); },
+  );
+  return entry.promise;
+}
+
 function filtered<T>(path: string, filters: Filters, signal: AbortSignal) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
@@ -98,8 +129,7 @@ export const api = {
     ),
   me: (signal: AbortSignal) => request<AccountProfile>('auth/me', { signal }),
   regions: (q: Filters, s: AbortSignal) => list<Region>('core/regions', q, s),
-  boundary: (id: string, signal: AbortSignal) =>
-    request<RegionBoundary>('core/regions/' + encodeURIComponent(id) + '/boundary', { signal }),
+  boundary,
   devices: (q: Filters, s: AbortSignal) => filtered<CoreDevice[]>('core/devices', q, s),
   statistics: (q: Filters, s: AbortSignal) => filtered<EnvStatistics>('env/statistics', q, s),
   monitor: (q: Filters, s: AbortSignal) => list<MonitorData>('env/monitor-data', q, s),

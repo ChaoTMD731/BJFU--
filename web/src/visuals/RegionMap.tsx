@@ -34,15 +34,14 @@ function devicePins(devices: CoreDevice[]) {
   return pins;
 }
 
-async function readRegionGeometry(regions: Region[], signal: AbortSignal) {
+async function readRegionGeometry(ids: string[], signal: AbortSignal) {
   const items: Array<RegionBoundary & { path: string }> = [];
   let failed = 0;
-  for (let offset = 0; offset < regions.length; offset += 8) {
+  for (let offset = 0; offset < ids.length; offset += 8) {
     signal.throwIfAborted();
-    const batch = await Promise.allSettled(regions.slice(offset, offset + 8).map(async (region) => {
-      const boundary = await api.boundary(region.regionId, signal);
-      return parseRegionBoundary(boundary, region.regionId);
-    }));
+    const batch = await Promise.allSettled(ids.slice(offset, offset + 8).map(async (id) =>
+      parseRegionBoundary(await api.boundary(id, signal), id),
+    ));
     for (const result of batch) {
       if (result.status === 'fulfilled') items.push(result.value);
       else if (!(result.reason instanceof ApiError && result.reason.status === 404)) failed++;
@@ -95,7 +94,11 @@ function RegionAtlas({ regions, focus }: { regions: Region[]; focus?: string }) 
   const [reading, setReading] = useState(false);
   const selected = regions.find((region) => region.regionId === id) ?? regions[0];
   const regionId = selected.regionId;
-  const boundaries = useQuery(useCallback((signal) => readRegionGeometry(regions, signal), [regions]));
+  const boundaryKey = regions.map((region) => region.regionId).sort().join(',');
+  const boundaries = useQuery(useCallback(
+    (signal) => readRegionGeometry(boundaryKey.split(','), signal),
+    [boundaryKey],
+  ));
   const devices = useQuery(useCallback((signal) => api.devices({ regionId }, signal), [regionId]));
   const currentDevices = devices.data?.filter((device) => device.regionId === regionId) ?? [];
   const pins = showDevices ? devicePins(currentDevices) : [];

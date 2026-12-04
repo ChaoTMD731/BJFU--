@@ -682,7 +682,8 @@ details code {
 .series svg {
   display: block;
   width: 100%;
-  max-height: 210px;
+  height: auto;
+  max-height: 240px;
   color: #006335;
 }
 .series svg line {
@@ -769,9 +770,6 @@ details code {
   }
   .trends-head select {
     min-width: 0;
-  }
-  .series svg {
-    min-height: 115px;
   }
   .time-links .to-map {
     margin-left: 0;
@@ -967,4 +965,63 @@ details code {
 .series-stats {
   flex-wrap: wrap;
   gap: 12px clamp(18px, 5vw, 54px);
+}
+
+/* Keep the map and plotted series high enough to read on a laptop viewport. */
+.region-map-view .heading,
+.monitor-view .heading {
+  padding-bottom: 14px;
+}
+.region-map-view .heading h1,
+.monitor-view .heading h1 {
+  font-size: clamp(32px, 3vw, 46px);
+}
+.region-map-view .heading p,
+.monitor-view .heading p {
+  margin-top: 6px;
+}
+.atlas-controls,
+.monitor-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 18px;
+  margin: 10px 0 14px;
+}
+.atlas-controls .tabs,
+.monitor-controls .time-links {
+  margin: 0;
+}
+.atlas-filter summary,
+.monitor-filter summary {
+  cursor: pointer;
+  padding: 6px 10px;
+}
+.atlas-filter[open],
+.monitor-filter[open] {
+  flex-basis: 100%;
+}
+.atlas-filter .filters,
+.monitor-filter .filters {
+  margin: 8px 0 4px;
+  padding: 12px;
+  border: 1px solid #d4dfd6;
+  border-radius: 5px;
+  background: #f6f9f5;
+}
+.atlas-heading {
+  padding-block: 12px;
+}
+.atlas-map {
+  width: 100%;
+}
+@media (min-width: 761px) {
+  .atlas-body {
+    --map-height: clamp(265px, calc(100svh - 305px), 650px);
+    grid-template-columns: minmax(0, min(64%, calc(var(--map-height) * 820 / 558))) minmax(0, 1fr);
+  }
+}
+.monitor-view .trends {
+  margin-top: 12px;
 }

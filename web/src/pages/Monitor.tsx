@@ -122,41 +122,49 @@ export default function Monitor({ params }: { params: Params }) {
     return { from: new Date(start).toISOString(), to: new Date(end).toISOString(), bucket: scale };
   }, [regionId, sensorId, from, to, hours, bucket]));
 
+  const filters = (
+    <form className="filters" onSubmit={(event) => {
+      event.preventDefault();
+      const q = readFilters(event.currentTarget);
+      if (q) go('monitor', { ...q, size: '50', hours: String(hours) });
+    }}>
+      <NamedFilter kind="region" value={regionId} onChange={setFormRegion} />
+      <SensorFilter key={formRegion + ':' + resetCount} regionId={formRegion} value={formRegion === (regionId ?? '') ? sensorId : ''} />
+      <TimeFields params={params} />
+      <label>
+        统计粒度
+        <select name="bucket" defaultValue={bucket ?? ''}>
+          <option value="">自动</option><option value="hour">按小时</option><option value="day">按天</option>
+        </select>
+      </label>
+      <Button htmlType="submit" type="primary">查询</Button>
+      <Button htmlType="reset" onClick={() => { setFormRegion(regionId ?? ''); setResetCount((count) => count + 1); go('monitor'); }}>重置</Button>
+    </form>
+  );
   return (
-    <>
+    <div className="monitor-view">
       <Heading title="环境监测">
         按片区和测点查看趋势、有效采样与缺测情况。默认时段跟随所选测点最近一次采集。
       </Heading>
-      <form className="filters" onSubmit={(event) => {
-        event.preventDefault();
-        const q = readFilters(event.currentTarget);
-        if (q) go('monitor', { ...q, size: '50', hours: String(hours) });
-      }}>
-        <NamedFilter kind="region" value={regionId} onChange={setFormRegion} />
-        <SensorFilter key={formRegion + ':' + resetCount} regionId={formRegion} value={formRegion === (regionId ?? '') ? sensorId : ''} />
-        <TimeFields params={params} />
-        <label>
-          统计粒度
-          <select name="bucket" defaultValue={bucket ?? ''}>
-            <option value="">自动</option><option value="hour">按小时</option><option value="day">按天</option>
-          </select>
-        </label>
-        <Button htmlType="submit" type="primary">查询</Button>
-        <Button htmlType="reset" onClick={() => { setFormRegion(regionId ?? ''); setResetCount((count) => count + 1); go('monitor'); }}>重置</Button>
-      </form>
-      <nav className="time-links" aria-label="监测快捷时段">
-        {[24, 72, 720].map((n) => (
-          <a key={n} aria-current={!from && !to && hours === n ? 'page' : undefined}
-            href={href('monitor', { ...params, from: '', to: '', page: '1', hours: String(n), bucket: n === 720 ? 'day' : 'hour' })}>
-            {n === 720 ? '最新 30 天' : '最新 ' + n + ' 小时'}
-          </a>
-        ))}
-        <a className="to-map" href={href('regions', { layout: 'map', focus: regionId ?? '' })}>浏览片区地形 →</a>
-      </nav>
+      <div className="monitor-controls">
+        <nav className="time-links" aria-label="监测快捷时段">
+          {[24, 72, 720].map((n) => (
+            <a key={n} aria-current={!from && !to && hours === n ? 'page' : undefined}
+              href={href('monitor', { ...params, from: '', to: '', page: '1', hours: String(n), bucket: n === 720 ? 'day' : 'hour' })}>
+              {n === 720 ? '最新 30 天' : '最新 ' + n + ' 小时'}
+            </a>
+          ))}
+          <a className="to-map" href={href('regions', { layout: 'map', focus: regionId ?? '' })}>浏览片区地形 →</a>
+        </nav>
+        <details className="monitor-filter">
+          <summary>筛选监测数据</summary>
+          {filters}
+        </details>
+      </div>
       <Result state={period}>
         {(data) => data ? <MonitorResults params={params} period={data} sensorId={sensorId} /> :
           <p>该片区或测点暂无监测记录。可以选择其他测点，或输入查询时间。</p>}
       </Result>
-    </>
+    </div>
   );
 }

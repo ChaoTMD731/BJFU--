@@ -8,6 +8,7 @@ import { Heading, Pager, Result, pagination, readFilters, tableLocale, useQuery 
 export default function Regions({ params, ranger }: { params: Params; ranger: boolean }) {
   const { page, size } = pagination(params);
   const { keyword, regionType } = params;
+  const mapView = params.layout !== 'list';
   const state = useQuery(
     useCallback(
       async (signal) => {
@@ -23,63 +24,73 @@ export default function Regions({ params, ranger }: { params: Params; ranger: bo
       [keyword, regionType, page, size, params.focus,params.page,params.layout],
     ),
   );
+  const filters = (
+    <form
+      className="filters"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const q = readFilters(e.currentTarget);
+        if (q) go('regions', { ...q, layout: params.layout ?? 'map' });
+      }}
+    >
+      <label>
+        区域名称
+        <Input
+          placeholder="请输入区域名称"
+          name="keyword"
+          defaultValue={keyword}
+          maxLength={64}
+        />
+      </label>
+      <label>
+        区域类型
+        <select name="regionType" defaultValue={regionType}>
+          <option value="">全部</option>
+          <option value="FOREST">林地</option>
+          <option value="GRASS">草地</option>
+        </select>
+      </label>
+      <Button type="primary" htmlType="submit">
+        查询
+      </Button>
+      <Button htmlType="reset" onClick={() => go('regions')}>
+        重置
+      </Button>
+    </form>
+  );
   return (
-    <>
+    <div className={mapView ? 'region-map-view' : undefined}>
       <Heading title={ranger ? '我的管护片区' : '管护片区'}>
         {ranger
           ? '选择可管护的片区，查看当地的环境采样记录。'
           : '通过地图或明细查找管护片区，查看当地的环境采样。'}
       </Heading>
-      <nav className="tabs" aria-label="片区展示方式">
-        <a
-          href={href('regions', { ...params, layout: 'map' })}
-          aria-current={params.layout !== 'list' ? 'page' : undefined}
-        >
-          地形地图
-        </a>
-        <a
-          href={href('regions', { ...params, layout: 'list' })}
-          aria-current={params.layout === 'list' ? 'page' : undefined}
-        >
-          片区明细
-        </a>
-      </nav>
-      <form
-        className="filters"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const q = readFilters(e.currentTarget);
-          if (q) go('regions', { ...q, layout: params.layout ?? 'map' });
-        }}
-      >
-        <label>
-          区域名称
-          <Input
-            placeholder="请输入区域名称"
-            name="keyword"
-            defaultValue={keyword}
-            maxLength={64}
-          />
-        </label>
-        <label>
-          区域类型
-          <select name="regionType" defaultValue={regionType}>
-            <option value="">全部</option>
-            <option value="FOREST">林地</option>
-            <option value="GRASS">草地</option>
-          </select>
-        </label>
-        <Button type="primary" htmlType="submit">
-          查询
-        </Button>
-        <Button htmlType="reset" onClick={() => go('regions')}>
-          重置
-        </Button>
-      </form>
+      <div className={mapView ? 'atlas-controls' : undefined}>
+        <nav className="tabs" aria-label="片区展示方式">
+          <a
+            href={href('regions', { ...params, layout: 'map' })}
+            aria-current={params.layout !== 'list' ? 'page' : undefined}
+          >
+            地形地图
+          </a>
+          <a
+            href={href('regions', { ...params, layout: 'list' })}
+            aria-current={params.layout === 'list' ? 'page' : undefined}
+          >
+            片区明细
+          </a>
+        </nav>
+        {mapView ? (
+          <details className="atlas-filter">
+            <summary>{keyword || regionType ? '筛选片区（已应用）' : '筛选片区'}</summary>
+            {filters}
+          </details>
+        ) : filters}
+      </div>
       <Result state={state}>
         {(data) => (
           <>
-            {params.layout !== 'list' ? (
+            {mapView ? (
               <RegionMap regions={data.items} focus={params.focus} />
             ) : (
               <Table
@@ -136,6 +147,6 @@ export default function Regions({ params, ranger }: { params: Params; ranger: bo
           </>
         )}
       </Result>
-    </>
+    </div>
   );
 }
