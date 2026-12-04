@@ -30,7 +30,7 @@ INSERT INTO rpt_template_grant (template_id, role_code, can_download, granted_by
   (9102, 'DATA_ADMIN', 1, 101),
   (9102, 'SUPERVISOR', 1, 101),
   (9103, 'SUPERVISOR', 1, 102),
-  (9104, 'SYS_ADMIN',  0, 101);
+  (9104, 'SYS_ADMIN',  1, 101);
 
 -- 3) 生成记录：2 AUTO + 2 MANUAL（含 1 条 EXPIRED）
 INSERT INTO rpt_report

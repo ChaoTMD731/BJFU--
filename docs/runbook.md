@@ -149,3 +149,19 @@ java -Duser.timezone=UTC -jar apps/api/target/lincao-api-0.1.0.jar
 - [ ] 把新口令写入部署机的口令保管处（不要进 Git）
 - [ ] 迁移脚本改用 `--defaults-extra-file`，不再明文传口令
 - [ ] 复核：`mysql -ulincao_app` 仍可读写、`root` 空口令登录失败
+
+## 10 报表归档目录与启动工作目录
+
+报表下载接口从 `lincao.reports.directory`（默认 `data/reports`）读归档 CSV。
+该值是**相对路径**，解析基准是进程工作目录，因此启动 API 时工作目录必须是仓库根：
+
+```powershell
+# 正确：工作目录 = 仓库根
+Start-Process java -ArgumentList '-Duser.timezone=UTC','-jar','apps\api\target\lincao-api-0.1.0.jar' `
+  -WorkingDirectory 'D:\...\大课设项目'
+
+# 也支持显式指定（可用环境变量覆盖）
+$env:LINCAO_REPORTS_DIR = 'D:\...\大课设项目\data\reports'
+```
+
+否则接口会返回 `409 RPT_0411 归档文件不可用`（文件其实在，只是没找到）。

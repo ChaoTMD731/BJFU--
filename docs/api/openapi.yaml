@@ -37,6 +37,12 @@ tags:
     description: 灾害预警（规则、预警记录、通知、公众反馈）
 
 paths:
+  /api/v1/platform/accounts:
+    $ref: './paths/platform.yaml#/paths/~1api~1v1~1platform~1accounts'
+  /api/v1/platform/accounts/{accountId}/status:
+    $ref: './paths/platform.yaml#/paths/~1api~1v1~1platform~1accounts~1{accountId}~1status'
+  /api/v1/rpt/reports/{reportId}/content:
+    $ref: './paths/rpt.yaml#/paths/~1api~1v1~1rpt~1reports~1{reportId}~1content'
   /actuator/health:
     get:
       tags: [ops]
@@ -205,9 +211,10 @@ paths:
       description: |
         按区域、类型、生长状态、编号/品种过滤。quantity 与 areaHa 互斥：
         TREE 只有 quantity（棵），GRASS 只有 areaHa（公顷），不可相加。
-        阶段一：只读接口暂与 core/env 一致未启用鉴权；JWT 接入后改回 bearerAuth。
+        需 Bearer 鉴权；组织范围由服务端 @DataScope 过滤。
       operationId: listResources
-      security: []
+      security:
+        - bearerAuth: []
       parameters:
         - name: regionId
           in: query
@@ -318,9 +325,10 @@ paths:
       summary: 区域当前存量（树木/草地分列）
       description: |
         树木存量 treeQuantity（棵）与草地存量 grassAreaHa（公顷）分列，绝不相加。
-        无资源区域也返回 0。阶段一只读接口暂未启用鉴权。
+        无资源区域也返回 0。需 Bearer 鉴权。
       operationId: getResourceRegionStock
-      security: []
+      security:
+        - bearerAuth: []
       parameters:
         - name: regionId
           in: query
@@ -353,9 +361,10 @@ paths:
       summary: 资源类型汇总（按组织/类型/生长状态）
       description: |
         TREE 行只填 totalQuantity（棵），GRASS 行只填 totalAreaHa（公顷），另一列为 null。
-        阶段一只读接口暂未启用鉴权。
+        需 Bearer 鉴权。
       operationId: getResourceTypeSummary
-      security: []
+      security:
+        - bearerAuth: []
       parameters:
         - name: orgId
           in: query
@@ -393,14 +402,21 @@ paths:
       tags: [res]
       summary: 变动明细（append-only）
       description: |
-        按资源、类型、changeType/changeKind、时间区间过滤；时间区间为半开区间 [from, to)。
-        迁区记录 changeType=UPDATE、changeKind=MIGRATE。阶段一只读接口暂未启用鉴权。
+        按资源、区域（迁入区域）、类型、changeType/changeKind、时间区间过滤；时间区间为半开区间 [from, to)。
+        迁区记录 changeType=UPDATE、changeKind=MIGRATE。需 Bearer 鉴权。
       operationId: listResourceChanges
-      security: []
+      security:
+        - bearerAuth: []
       parameters:
         - name: resourceId
           in: query
           required: false
+          schema:
+            type: string
+        - name: regionId
+          in: query
+          required: false
+          description: 迁入区域 ID（region_after）
           schema:
             type: string
         - name: resourceType
@@ -539,6 +555,445 @@ paths:
                 $ref: './paths/rpt.yaml#/components/schemas/RptReportPage'
         '401':
           $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/rpt/reports/{reportId}/download:
+    get:
+      tags: [rpt]
+      summary: 下载归档报表 CSV（过期报告禁止下载，管理员无旁路）
+      description: |
+        校验顺序：认证 → 组织可见范围 → 模板下载授权 → 生成状态 → 归档文件可用。
+        `report_status = EXPIRED` 时返回 410（即使 CSV 仍在磁盘）。
+      operationId: downloadRptReport
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: CSV 文件流
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: attachment; filename="<templateCode>_<yyyyMMdd>_<yyyyMMdd>.csv"
+          content:
+            text/csv:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 当前角色无下载授权（RPT_0403）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: 报告不存在或不在可见范围（RPT_0404，避免枚举）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: 报告未生成成功（RPT_0409）或归档文件不可用（RPT_0411）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '410':
+          description: 报告已过期，禁止下载（RPT_0410，管理员同样适用）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/core/regions/{regionId}/boundary:
+    get:
+      tags: [core]
+      summary: 片区边界（标准 GeoJSON Feature）
+      description: 坐标为 WGS84 经度/纬度顺序；示意数据 source=SCHEMATIC。
+      operationId: getRegionBoundary
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: regionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 当前有效边界
+          content:
+            application/json:
+              schema:
+                $ref: './paths/geo.yaml#/components/schemas/RegionBoundary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: 片区不存在、不在可见范围或没有边界（CORE_0404）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/core/devices:
+    get:
+      tags: [core]
+      summary: 设备目录（含 as-of 部署区间、坐标与传感器单位）
+      description: 坐标允许双空表示位置未知；virtual=true 表示虚拟气象格点。
+      operationId: listCoreDevices
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: regionId
+          in: query
+          required: false
+          schema: { type: string }
+        - name: sensorId
+          in: query
+          required: false
+          schema: { type: string }
+        - name: type
+          in: query
+          required: false
+          description: 设备类型过滤（SENSOR/CAMERA/ALARM）
+          schema: { type: string }
+        - name: asOf
+          in: query
+          required: false
+          description: 取某一时刻的部署与坐标（ISO-8601 UTC）
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: 设备列表（数组）
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './paths/geo.yaml#/components/schemas/CoreDevice'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/env/statistics:
+    get:
+      tags: [env]
+      summary: 监测统计（桶级聚合 + 覆盖信息）
+      description: |
+        按 region + sensor + metric + source 分序列；均值与极值只算 VALID；
+        expectedCnt/missingCnt 见统计分析契约 §3.3。半开区间 [from, to)。
+      operationId: envStatistics
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: regionId
+          in: query
+          required: false
+          schema: { type: string }
+        - name: sensorId
+          in: query
+          required: false
+          schema: { type: string }
+        - name: metricType
+          in: query
+          required: false
+          schema: { type: string, enum: [TEMP, HUMIDITY, SOIL, IMAGE] }
+        - name: sourceType
+          in: query
+          required: false
+          schema: { type: string, enum: [REAL_DEVICE, REANALYSIS, SIMULATED, MANUAL] }
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: bucket
+          in: query
+          required: false
+          schema: { type: string, enum: [hour, day], default: hour }
+      responses:
+        '200':
+          description: 统计结果
+          content:
+            application/json:
+              schema:
+                $ref: './paths/geo.yaml#/components/schemas/EnvStatisticsResponse'
+        '400':
+          description: 参数错误或桶数超过 2000（ENV_0422）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/res/change-requests:
+    post:
+      tags: [res]
+      summary: 提交资源变更申请（只写申请，不改台账）
+      description: |
+        首次成功 201；同 Idempotency-Key 重放 200 并返回首次申请的详情。
+        申请只写快照，审核通过后才更新台账与变动流水。
+      operationId: submitResChangeRequest
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './paths/res.yaml#/components/schemas/ResChangeRequestCreate'
+      responses:
+        '201':
+          description: 已创建申请
+          content:
+            application/json:
+              schema:
+                $ref: './paths/res.yaml#/components/schemas/ResChangeRequestDetail'
+        '200':
+          description: 幂等重放，返回首次申请
+          content:
+            application/json:
+              schema:
+                $ref: './paths/res.yaml#/components/schemas/ResChangeRequestDetail'
+        '400':
+          description: 参数不合法（RES_0001）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 当前角色无权提交（RES_0403）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: 资源不存在或不在写入范围（RES_0404）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '422':
+          description: 跨组织 / 状态已等于目标 / 跳级或回退（RES_0422）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+    get:
+      tags: [res]
+      summary: 申请列表（MINE 本人 / INBOX 待审核）
+      description: INBOX 仅数据管理员可见，缺省只看 PENDING_REVIEW；按提交时间与 ID 降序。
+      operationId: listResChangeRequests
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: view
+          in: query
+          required: false
+          schema: { type: string, enum: [MINE, INBOX], default: MINE }
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [PENDING_REVIEW, APPROVED, REJECTED] }
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: 申请摘要分页
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, size]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: './paths/res.yaml#/components/schemas/ResChangeRequestSummary'
+                  total: { type: integer }
+                  page: { type: integer }
+                  size: { type: integer }
+        '403':
+          description: INBOX 需数据管理员（RES_0403）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/res/change-requests/{requestId}:
+    get:
+      tags: [res]
+      summary: 申请详情（含逐项前后对比与 actions）
+      operationId: getResChangeRequest
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 申请详情
+          content:
+            application/json:
+              schema:
+                $ref: './paths/res.yaml#/components/schemas/ResChangeRequestDetail'
+        '404':
+          description: 不可见或不存在（RES_0404）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/res/change-requests/{requestId}/review:
+    post:
+      tags: [res]
+      summary: 审核申请（通过才写台账与流水）
+      description: |
+        仅数据管理员；不能审核本人提交；version 不一致或已终态返回 409；
+        退回必须有原因；通过时同一事务更新台账、追加流水并记录审核人。
+      operationId: reviewResChangeRequest
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './paths/res.yaml#/components/schemas/ResChangeRequestReview'
+      responses:
+        '200':
+          description: 审核后的申请详情
+          content:
+            application/json:
+              schema:
+                $ref: './paths/res.yaml#/components/schemas/ResChangeRequestDetail'
+        '400':
+          description: 参数不合法（如退回缺原因）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '403':
+          description: 非数据管理员或审核本人提交（AUTH_0403）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: 不可见或不存在（RES_0404）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: 版本不一致 / 已终态（RES_0409）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/warn/public-reports/{reportId}:
+    get:
+      tags: [warn]
+      summary: 公众反馈详情（提交人可查，或数据管理员范围内）
+      operationId: getPublicReport
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 反馈详情
+          content:
+            application/json:
+              schema:
+                $ref: './paths/warn.yaml#/components/schemas/PublicReportItem'
+        '404':
+          description: 不可见或不存在（WARN_0404）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+
+  /api/v1/warn/public-reports/{reportId}/review:
+    patch:
+      tags: [warn]
+      summary: 核实公众反馈（接受/退回，仅数据管理员）
+      description: |
+        仅 PENDING 可核实；退回必须给原因；并发重复决策返回 409；转预警留到下一轮。
+      operationId: reviewPublicReport
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './paths/warn.yaml#/components/schemas/PublicReportReview'
+      responses:
+        '200':
+          description: 核实后的详情
+          content:
+            application/json:
+              schema:
+                $ref: './paths/warn.yaml#/components/schemas/PublicReportItem'
+        '400':
+          description: 参数不合法（如退回缺原因）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '403':
+          description: 非数据管理员（WARN_0403）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: 不可见或不存在（WARN_0404）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: 已核实（WARN_0409）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
 
 components:
   securitySchemes:

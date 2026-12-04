@@ -1,4 +1,4 @@
-param(
+﻿param(
   [Parameter(Mandatory = $true)][string]$Repo,
   [string]$Datadir = 'D:\lincao\mysql-master',
   [int]$Port = 3307
@@ -46,15 +46,15 @@ Write-Host '[schema] applying migrations + seed (idempotent) ...'
 foreach ($f in @('V001__core.sql','V010__env.sql')) {
   $p = Join-Path $Repo "db\migrations\$f"
   if (Test-Path $p) {
-    $sql = Get-Content -LiteralPath $p -Raw -Encoding UTF8
-    $sql | & $m @margs lincao 2>&1 | Out-Null
+    $sql = $null
+    $null = cmd /c "`"$m`" @margs lincao < `"$p`"" 2>&1
     if ($LASTEXITCODE -ne 0) { Write-Host "FAIL: $f" } else { Write-Host "OK  : $f" }
   }
 }
 $seed = Join-Path $Repo 'db\seed\V090__seed.sql'
 if (Test-Path $seed) {
   $sql = Get-Content -LiteralPath $seed -Raw -Encoding UTF8
-  $sql | & $m @margs lincao 2>&1 | Out-Null
+  $null = cmd /c "`"$m`" @margs lincao < `"$p`"" 2>&1
   if ($LASTEXITCODE -ne 0) { Write-Host 'FAIL: V090' } else { Write-Host 'OK  : V090__seed.sql' }
 }
 

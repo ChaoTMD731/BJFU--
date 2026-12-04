@@ -1,0 +1,65 @@
+paths:
+  /api/v1/platform/accounts:
+    get:
+      operationId: listManagedAccounts
+      tags: [auth]
+      summary: 管理员查看可管理的账号
+      security: [{bearerAuth: []}]
+      parameters:
+        - {$ref: '../openapi.yaml#/components/parameters/PageParam'}
+        - {$ref: '../openapi.yaml#/components/parameters/SizeParam'}
+      responses:
+        '200':
+          description: 账号分页
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, size]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/ManagedAccount'}}
+                  total: {type: integer}
+                  page: {type: integer}
+                  size: {type: integer}
+        '400': {description: 分页非法}
+        '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+  /api/v1/platform/accounts/{accountId}/status:
+    put:
+      operationId: changeAccountStatus
+      tags: [auth]
+      summary: 启用或停用普通账号
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: accountId, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [active]
+              properties:
+                active: {type: boolean}
+      responses:
+        '200':
+          description: 当前账号状态
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagedAccount'}
+        '400': {description: 编号或状态非法}
+        '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+        '404': {description: 账号不存在或不可见}
+        '409': {description: 管理员账号受保护}
+components:
+  schemas:
+    ManagedAccount:
+      type: object
+      required: [accountId, accountName, roleCodes, orgName, active]
+      properties:
+        accountId: {type: string}
+        accountName: {type: string}
+        roleCodes: {type: string, description: 逗号分隔的角色码}
+        orgName: {type: string}
+        active: {type: boolean}

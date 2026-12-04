@@ -1,25 +1,14 @@
-# 统一换行：源码 LF，Windows 脚本 CRLF；二进制文件不做任何转换
+# 统一换行符：仓库内一律 LF，避免 Windows / Linux 双端开发时整文件 diff
 * text=auto eol=lf
 
-*.bat   text eol=crlf
-*.cmd   text eol=crlf
-*.ps1   text eol=crlf
-*.sql   text eol=lf
-*.md    text eol=lf
+# 二进制文件不做文本处理
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.zip binary
+*.xlsx binary
+*.docx binary
 
-# 二进制：禁止行尾转换与文本 diff
-*.png   binary
-*.jpg   binary
-*.jpeg  binary
-*.gif   binary
-*.ico   binary
-*.docx  binary
-*.xlsx  binary
-*.pdf   binary
-*.jar   binary
-# 数据文件：按原始字节保存（CSV 的 sha256 必须与 CDS 下载一致）
-*.csv   -text
-
-# 生成物标记（GitHub 语言统计里折叠）
-package-lock.json  linguist-generated=true
-pnpm-lock.yaml     linguist-generated=true
+# PowerShell 脚本在 Windows 上可保留 CRLF（不强制）
+*.ps1 text eol=lf

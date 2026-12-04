@@ -258,6 +258,10 @@ components:
       type: object
       required: [items, total, page, size]
       properties:
+        actions:
+          type: array
+          items: { type: string, enum: [recordMaintenance] }
+          description: 当前调用人对该设备可执行的动作（无权限时为空数组）
         items:
           type: array
           items:

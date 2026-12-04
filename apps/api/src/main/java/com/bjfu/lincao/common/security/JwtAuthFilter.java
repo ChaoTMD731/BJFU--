@@ -23,7 +23,11 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final ObjectMapper mapper;
 
-    public JwtAuthFilter(JwtService jwtService, ObjectMapper mapper) {
+    private final com.bjfu.lincao.platform.service.AccountManagement accounts;
+
+    public JwtAuthFilter(JwtService jwtService, ObjectMapper mapper,
+                         com.bjfu.lincao.platform.service.AccountManagement accounts) {
+        this.accounts = accounts;
         this.jwtService = jwtService;
         this.mapper = mapper;
     }
@@ -39,6 +43,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith("Bearer ")) {
             try {
                 JwtService.Payload payload = jwtService.verify(header.substring(7).trim());
+                if (!accounts.sessionValid(payload.sub(), payload.ver()))
+                    throw new UnauthenticatedException("账号已停用或会话已失效，请重新登录");
                 user = new CurrentUser(payload.sub(), payload.org(), payload.path(), payload.roles());
             } catch (UnauthenticatedException ex) {
                 if (publicPrefixes.stream().noneMatch(path::startsWith)) {
