@@ -36,10 +36,12 @@ public class PublicReportController {
 
     @GetMapping
     public PageResult<PublicReportDtos.Item> list(
+            @RequestParam(required = false) String reportStatus,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String reportType,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return service.list(status, page, size);
+        return service.list(reportStatus != null ? reportStatus : status, reportType, page, size);
     }
 
     @GetMapping("/{reportId}")

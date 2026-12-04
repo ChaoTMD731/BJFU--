@@ -240,12 +240,14 @@ paths:
       tags: [warn]
       summary: 提交公众异常反馈（公众角色唯一写操作）
       description: |
-        允许匿名提交（`reporterName` / `reporterPhone` 均可缺省）。
+        口径（2026-12-04 定）：**公众账号登录后提交**，需要 `PUBLIC` 角色；
+        对外可匿名（`reporterName` / `reporterPhone` 可缺省），但服务端记录提交账号，
+        保证本人登录后仍能查自己的回执，同组织非提交人无法读取。
+        `regionId` 可选：提供时取该片区组织，缺省取提交人组织。
         `longitude` 与 `latitude` 必须同时提供或同时缺省。
-        服务端从会话注入 `orgId`，前端传入的 `orgId` 一律忽略；
-        未登录的公众入口由网关注入固定的公众组织。
       operationId: createPublicReport
-      security: []
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -258,7 +260,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PublicReport'
+                $ref: '#/components/schemas/PublicReportItem'
         '400':
           description: 参数不合法（类型非法、经纬度越界、经纬度只给一个）
           content:

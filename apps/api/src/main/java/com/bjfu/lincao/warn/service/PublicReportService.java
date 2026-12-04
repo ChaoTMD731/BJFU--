@@ -35,6 +35,11 @@ public class PublicReportService {
 
     public PublicReportDtos.Item submit(PublicReportDtos.SubmitRequest request) {
         CurrentUser user = UserContext.require();
+        // 本轮口径：公众账号登录后提交（对外可匿名填写姓名/电话，但必须是有 PUBLIC 角色的账号）
+        if (!user.hasRole("PUBLIC")) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "WARN_0403", "仅公众账号可以提交异常反馈");
+        }
+        long submitterAccountId = Long.parseLong(user.accountId());
         if (request == null) {
             throw new IllegalArgumentException("请求体不能为空");
         }
@@ -72,12 +77,12 @@ public class PublicReportService {
                 .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
                 + "-" + String.format("%05d", seq == null ? 1 : seq);
         long reportId = IdGen.next();
-        mapper.insert(reportId, code, orgId, emptyToNull(request.reporterName()),
+        mapper.insert(reportId, code, orgId, submitterAccountId, emptyToNull(request.reporterName()),
                 emptyToNull(request.reporterPhone()), regionId, longitude, latitude, type, description);
         return toItem(detailRow(reportId));
     }
 
-    public PageResult<PublicReportDtos.Item> list(String status, int page, int size) {
+    public PageResult<PublicReportDtos.Item> list(String status, String reportType, int page, int size) {
         requireReviewer();
         if (page < 1 || size < 1 || size > 100) {
             throw new IllegalArgumentException("分页参数超出范围");
@@ -87,12 +92,16 @@ public class PublicReportService {
             throw new IllegalArgumentException("status 只支持 PENDING / ACCEPTED / REJECTED / CONVERTED");
         }
         int offset = (page - 1) * size;
-        List<PublicReportMapper.Row> rows = mapper.page(state, size, offset);
+        String type = reportType == null ? null : reportType.trim().toUpperCase();
+        if (type != null && !TYPES.contains(type)) {
+            throw new IllegalArgumentException("reportType 只支持 FIRE / PEST / ILLEGAL / OTHER");
+        }
+        List<PublicReportMapper.Row> rows = mapper.page(state, type, size, offset);
         List<PublicReportDtos.Item> items = new ArrayList<>(rows.size());
         for (PublicReportMapper.Row row : rows) {
             items.add(toItem(row));
         }
-        return PageResult.of(items, mapper.count(state), page, size);
+        return PageResult.of(items, mapper.count(state, type), page, size);
     }
 
     public PublicReportDtos.Item detail(String reportIdText) {
@@ -102,8 +111,9 @@ public class PublicReportService {
             throw new BusinessException(HttpStatus.NOT_FOUND, "WARN_0404", "找不到该反馈");
         }
         CurrentUser user = UserContext.require();
-        boolean mine = row.getReporterName() != null;
-        if (!user.hasRole("DATA_ADMIN") && !mine) {
+        boolean mine = row.getSubmittedAccountId() != null
+                && row.getSubmittedAccountId().equals(user.accountId());
+        if (!mine && !user.hasRole("DATA_ADMIN")) {
             throw new BusinessException(HttpStatus.NOT_FOUND, "WARN_0404", "找不到该反馈");
         }
         return toItem(row);

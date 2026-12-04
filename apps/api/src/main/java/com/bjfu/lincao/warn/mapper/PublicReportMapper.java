@@ -18,14 +18,15 @@ public interface PublicReportMapper {
 
     @Insert("""
             INSERT INTO public_report
-              (report_id, report_code, org_id, reporter_name, reporter_phone, region_id,
-               longitude, latitude, report_type, description, report_status)
+              (report_id, report_code, org_id, submitted_account_id, reporter_name, reporter_phone,
+               region_id, longitude, latitude, report_type, description, report_status)
             VALUES
-              (#{reportId}, #{reportCode}, #{orgId}, #{reporterName}, #{reporterPhone}, #{regionId},
-               #{longitude}, #{latitude}, #{reportType}, #{description}, 'PENDING')
+              (#{reportId}, #{reportCode}, #{orgId}, #{submittedAccountId}, #{reporterName}, #{reporterPhone},
+               #{regionId}, #{longitude}, #{latitude}, #{reportType}, #{description}, 'PENDING')
             """)
     int insert(@Param("reportId") long reportId, @Param("reportCode") String reportCode,
-               @Param("orgId") long orgId, @Param("reporterName") String reporterName,
+               @Param("orgId") long orgId, @Param("submittedAccountId") long submittedAccountId,
+               @Param("reporterName") String reporterName,
                @Param("reporterPhone") String reporterPhone, @Param("regionId") Long regionId,
                @Param("longitude") BigDecimal longitude, @Param("latitude") BigDecimal latitude,
                @Param("reportType") String reportType, @Param("description") String description);
@@ -46,6 +47,7 @@ public interface PublicReportMapper {
     @Select("""
             <script>
             SELECT p.report_id AS reportId, p.report_code AS reportCode, p.org_id AS orgId,
+                   p.submitted_account_id AS submittedAccountId,
                    p.reporter_name AS reporterName, p.reporter_phone AS reporterPhone,
                    p.region_id AS regionId, g.region_name AS regionName,
                    p.longitude AS longitude, p.latitude AS latitude,
@@ -60,12 +62,14 @@ public interface PublicReportMapper {
               LEFT JOIN core_person rp ON rp.person_id = p.reviewed_by
              <where>
                <if test='status != null and status != ""'> AND p.report_status = #{status} </if>
+               <if test='reportType != null and reportType != ""'> AND p.report_type = #{reportType} </if>
              </where>
              ORDER BY p.created_at DESC, p.report_id DESC
              LIMIT #{size} OFFSET #{offset}
             </script>
             """)
-    List<Row> page(@Param("status") String status, @Param("size") int size, @Param("offset") int offset);
+    List<Row> page(@Param("status") String status, @Param("reportType") String reportType,
+                   @Param("size") int size, @Param("offset") int offset);
 
     @DataScope(column = "org_id")
     @Select("""
@@ -73,14 +77,16 @@ public interface PublicReportMapper {
             SELECT COUNT(*) FROM public_report
              <where>
                <if test='status != null and status != ""'> AND report_status = #{status} </if>
+               <if test='reportType != null and reportType != ""'> AND report_type = #{reportType} </if>
              </where>
             </script>
             """)
-    long count(@Param("status") String status);
+    long count(@Param("status") String status, @Param("reportType") String reportType);
 
     @DataScope(column = "p.org_id")
     @Select("""
             SELECT p.report_id AS reportId, p.report_code AS reportCode, p.org_id AS orgId,
+                   p.submitted_account_id AS submittedAccountId,
                    p.reporter_name AS reporterName, p.reporter_phone AS reporterPhone,
                    p.region_id AS regionId, g.region_name AS regionName,
                    p.longitude AS longitude, p.latitude AS latitude,
@@ -111,6 +117,7 @@ public interface PublicReportMapper {
         private String reportId;
         private String reportCode;
         private String orgId;
+        private String submittedAccountId;
         private String reporterName;
         private String reporterPhone;
         private String regionId;
@@ -133,6 +140,8 @@ public interface PublicReportMapper {
         public void setReportCode(String reportCode) { this.reportCode = reportCode; }
         public String getOrgId() { return orgId; }
         public void setOrgId(String orgId) { this.orgId = orgId; }
+        public String getSubmittedAccountId() { return submittedAccountId; }
+        public void setSubmittedAccountId(String submittedAccountId) { this.submittedAccountId = submittedAccountId; }
         public String getReporterName() { return reporterName; }
         public void setReporterName(String reporterName) { this.reporterName = reporterName; }
         public String getReporterPhone() { return reporterPhone; }
