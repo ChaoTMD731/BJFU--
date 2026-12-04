@@ -34,6 +34,11 @@ public class OpsService {
         long deviceId = parseId(deviceIdText, "deviceId");
         LocalDateTime fromTime = parseUtc(from, "from");
         LocalDateTime toTime = parseUtc(to, "to");
+        if (fromTime == null && toTime == null) {
+            // 未填时间窗：默认最近 24 小时（UTC 整点对齐），避免一次拉全量历史
+            toTime = LocalDateTime.now(ZoneOffset.UTC).withMinute(0).withSecond(0).withNano(0).plusHours(1);
+            fromTime = toTime.minusHours(24);
+        }
         if (fromTime != null && toTime != null && !fromTime.isBefore(toTime)) {
             throw new IllegalArgumentException("from 必须早于 to（半开区间 [from, to)）");
         }

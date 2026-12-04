@@ -75,7 +75,8 @@ public class WarnService {
         int total = row.getNotifyTotal() == null ? 0 : row.getNotifyTotal();
         int acked = row.getNotifyAcked() == null ? 0 : row.getNotifyAcked();
         Double rate = total == 0 ? null : Math.round(acked * 10000.0 / total) / 100.0;
-        return new WarnDtos.RecordDetail(toItem(row), parseSnapshot(row.getTriggerSnapshot()), total, acked, rate);
+        return new WarnDtos.RecordDetail(toItem(row), parseSnapshot(row.getTriggerSnapshot()),
+                ruleSnapshot(row.getRuleId()), total, acked, rate, actions(row));
     }
 
     public WarnDtos.NotificationList notifications(String warnIdText) {
@@ -103,6 +104,29 @@ public class WarnService {
                 row.getRegionName(), row.getOrgId(), row.getTriggeredAt(), row.getHazardType(),
                 row.getWarnLevel(), row.getHandleStatus(), row.getHandlerId(), row.getHandlerName(),
                 row.getHandledAt(), row.getHandleResult(), row.getContent());
+    }
+
+    /** 触发时使用的规则与阈值（解释"为什么触发"）。 */
+    private WarnDtos.RuleSnapshot ruleSnapshot(String ruleIdText) {
+        if (ruleIdText == null || ruleIdText.isBlank()) {
+            return null;
+        }
+        long ruleId = Long.parseLong(ruleIdText);
+        WarnMapper.RuleMeta meta = mapper.ruleMeta(ruleId);
+        if (meta == null) {
+            return null;
+        }
+        return new WarnDtos.RuleSnapshot(meta.getRuleId(), meta.getRuleCode(), meta.getRuleName(),
+                meta.getHazardType(), meta.getWarnLevel(), mapper.conditions(ruleId));
+    }
+
+    /**
+     * 当前用户对该预警可执行的动作。
+     * 写接口（PATCH /warn/records/{warnId}/handle）尚未开放，因此这里恒为空数组；
+     * 开放后由服务端按「角色 + 触发时刻该区域负责人」判定，前端只据此显示按钮。
+     */
+    private List<String> actions(WarnMapper.DetailRow row) {
+        return List.of();
     }
 
     private JsonNode parseSnapshot(String raw) {

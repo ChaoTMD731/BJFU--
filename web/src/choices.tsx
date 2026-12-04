@@ -15,14 +15,22 @@ async function choices<T>(
   }
   return options;
 }
+export function regionChoices(signal: AbortSignal) {
+  return choices(
+    (page) => api.regions({ page, size: 100 }, signal),
+    (region) => ({ id: region.regionId, name: region.regionName }),
+  );
+}
 export function NamedFilter({
   kind,
   value,
   onChange,
+  label,
 }: {
   kind: 'region' | 'template';
   value?: string;
   onChange?: (value: string) => void;
+  label?: string;
 }) {
   const regions = kind === 'region';
   const field = regions ? 'regionId' : 'templateId';
@@ -30,10 +38,7 @@ export function NamedFilter({
     useCallback(
       (signal: AbortSignal) =>
         regions
-          ? choices(
-              (page) => api.regions({ page, size: 100 }, signal),
-              (r) => ({ id: r.regionId, name: r.regionName }),
-            )
+          ? regionChoices(signal)
           : choices(
               (page) => api.templates({ page, size: 100, activeOnly: false }, signal),
               (t) => ({ id: t.templateId, name: t.templateName }),
@@ -47,7 +52,7 @@ export function NamedFilter({
       <Result state={state}>
         {(items) => (
           <label>
-            {regions ? '管护片区' : '报表名称'}
+            {label ?? (regions ? '管护片区' : '报表名称')}
             <select name={field} defaultValue={value ?? ''} onChange={(e) => onChange?.(e.target.value)}>
               <option value="">{regions ? '全部可见片区' : '全部报表'}</option>
               {value && !items.some((item) => item.id === value) && (

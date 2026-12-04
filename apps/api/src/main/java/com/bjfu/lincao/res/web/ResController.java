@@ -53,7 +53,8 @@ public class ResController {
     @GetMapping("/statistics/region-stock")
     public ResStats stats(@RequestParam(required = false) String regionId,
                           @RequestParam(required = false) String regionType) {
-        return new ResStats(service.regionStock(regionId, regionType), 0);
+        List<ResDtos.RegionStock> items = service.regionStock(regionId, regionType);
+        return new ResStats(items, items.size());
     }
 
     @GetMapping("/statistics/type-summary")

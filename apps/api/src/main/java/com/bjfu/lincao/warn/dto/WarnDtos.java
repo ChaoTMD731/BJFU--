@@ -1,5 +1,6 @@
 package com.bjfu.lincao.warn.dto;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -18,6 +19,17 @@ public final class WarnDtos {
                            String description, Integer conditionCount, String conditionText) {
     }
 
+    /** 单条结构化条件：机器判定用，供"历史预警为什么触发"回溯。 */
+    public record RuleCondition(Integer seqNo, String metricType, String comparator,
+                                BigDecimal thresholdValue, String unit, String logicOp) {
+    }
+
+    /** 触发时使用的规则快照（阈值 + 单位）。 */
+    public record RuleSnapshot(String ruleId, String ruleCode, String ruleName,
+                               String hazardType, String warnLevel,
+                               List<RuleCondition> conditions) {
+    }
+
     public record RecordItem(String warnId, String warnCode, String ruleId, String regionId,
                              String regionName, String orgId, String triggeredAt,
                              String hazardType, String warnLevel, String handleStatus,
@@ -26,31 +38,38 @@ public final class WarnDtos {
     }
 
     /**
-     * 详情 = WarnRecord 全字段（扁平展开）+ 触发快照 + 通知统计。
-     * 用 @JsonUnwrapped 展开，避免出现 {"record":{...}} 这种与契约不符的嵌套。
+     * 详情 = WarnRecord 全字段（扁平展开）+ 触发快照 + 规则阈值 + 通知统计 + 可执行动作。
+     * actions 由服务端判定；写接口未开放前恒为空数组（见契约说明）。
      */
     public static final class RecordDetail {
         @com.fasterxml.jackson.annotation.JsonUnwrapped
         private final RecordItem record;
         private final JsonNode triggerSnapshot;
+        private final RuleSnapshot rule;
         private final Integer notifyTotal;
         private final Integer notifyAcked;
         private final Double ackRatePct;
+        private final List<String> actions;
 
-        public RecordDetail(RecordItem record, JsonNode triggerSnapshot,
-                            Integer notifyTotal, Integer notifyAcked, Double ackRatePct) {
+        public RecordDetail(RecordItem record, JsonNode triggerSnapshot, RuleSnapshot rule,
+                            Integer notifyTotal, Integer notifyAcked, Double ackRatePct,
+                            List<String> actions) {
             this.record = record;
             this.triggerSnapshot = triggerSnapshot;
+            this.rule = rule;
             this.notifyTotal = notifyTotal;
             this.notifyAcked = notifyAcked;
             this.ackRatePct = ackRatePct;
+            this.actions = actions;
         }
 
         public RecordItem getRecord() { return record; }
         public JsonNode getTriggerSnapshot() { return triggerSnapshot; }
+        public RuleSnapshot getRule() { return rule; }
         public Integer getNotifyTotal() { return notifyTotal; }
         public Integer getNotifyAcked() { return notifyAcked; }
         public Double getAckRatePct() { return ackRatePct; }
+        public List<String> getActions() { return actions; }
     }
 
     public record Notification(String notifyId, String warnId, String personId, String personName,

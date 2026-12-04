@@ -161,6 +161,50 @@ public interface WarnMapper {
             """)
     List<NotificationRow> notifications(@Param("warnId") long warnId);
 
+
+    @Select("""
+            SELECT c.seq_no          AS seqNo,
+                   c.metric_type     AS metricType,
+                   c.comparator      AS comparator,
+                   c.threshold_value AS thresholdValue,
+                   c.unit            AS unit,
+                   c.logic_op        AS logicOp
+              FROM warn_rule_condition c
+             WHERE c.rule_id = #{ruleId}
+             ORDER BY c.seq_no
+            """)
+    List<com.bjfu.lincao.warn.dto.WarnDtos.RuleCondition> conditions(@Param("ruleId") long ruleId);
+
+    @Select("""
+            SELECT rule_id     AS ruleId,
+                   rule_code   AS ruleCode,
+                   rule_name   AS ruleName,
+                   hazard_type AS hazardType,
+                   warn_level  AS warnLevel
+              FROM warn_rule
+             WHERE rule_id = #{ruleId}
+            """)
+    RuleMeta ruleMeta(@Param("ruleId") long ruleId);
+
+    class RuleMeta {
+        private String ruleId;
+        private String ruleCode;
+        private String ruleName;
+        private String hazardType;
+        private String warnLevel;
+
+        public String getRuleId() { return ruleId; }
+        public void setRuleId(String ruleId) { this.ruleId = ruleId; }
+        public String getRuleCode() { return ruleCode; }
+        public void setRuleCode(String ruleCode) { this.ruleCode = ruleCode; }
+        public String getRuleName() { return ruleName; }
+        public void setRuleName(String ruleName) { this.ruleName = ruleName; }
+        public String getHazardType() { return hazardType; }
+        public void setHazardType(String hazardType) { this.hazardType = hazardType; }
+        public String getWarnLevel() { return warnLevel; }
+        public void setWarnLevel(String warnLevel) { this.warnLevel = warnLevel; }
+    }
+
     class RuleRow {
         private String ruleId;
         private String ruleCode;

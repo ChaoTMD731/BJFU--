@@ -1,6 +1,10 @@
 import { clearSession, getToken } from '../auth';
 import type { AccountProfile } from '../auth';
 import type {
+  DeviceStatus, MaintenanceItem, OfflineDevice, RegionStock, ResourceChange, ResourceItem,
+  ResourceSummary, WarnDetail, WarnNotifications, WarnRecord, WarnRule,
+} from './domainTypes';
+import type {
   CoreDevice,
   EnvStatistics,
   RegionBoundary,
@@ -133,6 +137,23 @@ export const api = {
   devices: (q: Filters, s: AbortSignal) => filtered<CoreDevice[]>('core/devices', q, s),
   statistics: (q: Filters, s: AbortSignal) => filtered<EnvStatistics>('env/statistics', q, s),
   monitor: (q: Filters, s: AbortSignal) => list<MonitorData>('env/monitor-data', q, s),
+  warnRecords: (q: Filters, s: AbortSignal) => list<WarnRecord>('warn/records', q, s),
+  warnRules: (q: Filters, s: AbortSignal) => list<WarnRule>('warn/rules', q, s),
+  warnDetail: (id: string, signal: AbortSignal) =>
+    request<WarnDetail>('warn/records/' + encodeURIComponent(id), { signal }),
+  warnNotifications: (id: string, signal: AbortSignal) =>
+    request<WarnNotifications>('warn/records/' + encodeURIComponent(id) + '/notifications', { signal }),
+  resources: (q: Filters, s: AbortSignal) => list<ResourceItem>('res/resources', q, s),
+  resourceChanges: (q: Filters, s: AbortSignal) => list<ResourceChange>('res/changes', q, s),
+  regionStock: (q: Filters, s: AbortSignal) =>
+    filtered<{ items: RegionStock[] }>('res/statistics/region-stock', q, s),
+  resourceSummary: (q: Filters, s: AbortSignal) =>
+    filtered<{ items: ResourceSummary[]; total: number }>('res/statistics/type-summary', q, s),
+  offlineDevices: (signal: AbortSignal) =>
+    request<{ items: OfflineDevice[]; total: number }>('ops/devices/offline', { signal }),
+  deviceStatus: (id: string, q: Filters, signal: AbortSignal) =>
+    list<DeviceStatus>('ops/devices/' + encodeURIComponent(id) + '/status', q, signal),
+  maintenances: (q: Filters, s: AbortSignal) => list<MaintenanceItem>('ops/maintenances', q, s),
   templates: (q: Filters, s: AbortSignal) => list<RptTemplate>('rpt/templates', q, s),
   accounts: (q: Filters, s: AbortSignal) => list<ManagedAccount>('platform/accounts', q, s),
   accountStatus: (id: string, active: boolean) =>
