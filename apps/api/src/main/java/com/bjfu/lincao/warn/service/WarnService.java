@@ -10,15 +10,23 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import com.bjfu.lincao.common.BusinessException;
+import com.bjfu.lincao.common.Idempotency;
+import com.bjfu.lincao.common.IdGen;
 import com.bjfu.lincao.common.PageResult;
+import com.bjfu.lincao.common.TraceContext;
+import com.bjfu.lincao.common.security.CurrentUser;
+import com.bjfu.lincao.common.security.UserContext;
+import com.bjfu.lincao.platform.service.AccountManagement;
 import com.bjfu.lincao.warn.dto.WarnDtos;
 import com.bjfu.lincao.warn.mapper.WarnMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * 灾害预警只读服务（P1 第一条链路）：规则、记录列表、记录详情、通知回执。
- * 处理动作（PATCH）属于写路径，本轮不开放。
+ * 灾害预警服务：规则、记录、详情、通知回执、接警/结案。
+ *
+ * 处置资格（需求 §2）：角色具备 + 账号绑定人员 + handlerId 为本人 +
+ * 触发时刻该片区在任负责人。四者共用同一判断，供 actions 与实际处置接口一致使用。
  */
 @Service
 public class WarnService {
@@ -26,10 +34,10 @@ public class WarnService {
     private static final int MAX_SIZE = 100;
 
     private final WarnMapper mapper;
-    private final com.bjfu.lincao.platform.service.AccountManagement accounts;
+    private final AccountManagement accounts;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public WarnService(WarnMapper mapper, com.bjfu.lincao.platform.service.AccountManagement accounts) {
+    public WarnService(WarnMapper mapper, AccountManagement accounts) {
         this.mapper = mapper;
         this.accounts = accounts;
     }
@@ -67,14 +75,25 @@ public class WarnService {
                 emptyToNull(warnLevel), fromTime, toTime), page, size);
     }
 
+    public WarnDtos.RecordDetail detail(String warnIdText) {
+        long warnId = parseId(warnIdText, "warnId");
+        WarnMapper.DetailRow row = mapper.detail(warnId);
+        if (row == null) {
+            throw new BusinessException(HttpStatus.NOT_FOUND, "WARN_0404", "找不到该预警记录");
+        }
+        int total = row.getNotifyTotal() == null ? 0 : row.getNotifyTotal();
+        int acked = row.getNotifyAcked() == null ? 0 : row.getNotifyAcked();
+        Double rate = total == 0 ? null : Math.round(acked * 10000.0 / total) / 100.0;
+        return new WarnDtos.RecordDetail(toItem(row), parseSnapshot(row.getTriggerSnapshot()),
+                ruleSnapshot(row.getRuleId()), total, acked, rate, actions(row));
+    }
 
     /**
-     * 接警 / 结案：PENDING→PROCESSING|CLOSED，PROCESSING→CLOSED。
-     * 处理人必须是触发时刻该区域负责人（数据库触发器 trg_warn_record_bu 兜底校验）。
+     * 接警 / 结案。资格判断与 actions 共用 {@link #qualified}：
+     * 角色、账号人员绑定、handlerId 本人、触发时刻负责人，任一不满足即拒绝。
      */
     public WarnDtos.RecordDetail handle(String warnIdText, WarnDtos.HandleRequest request, String idempotencyKey) {
         long warnId = parseId(warnIdText, "warnId");
-        requireWriteRole();
         if (request == null || request.handleStatus() == null) {
             throw new IllegalArgumentException("handleStatus 必填（PROCESSING 或 CLOSED）");
         }
@@ -92,23 +111,12 @@ public class WarnService {
             }
         }
 
-        // 幂等：同 Key 重放直接返回详情
-        String key = idempotencyKey == null || idempotencyKey.isBlank() ? null : idempotencyKey.trim();
-        if (key != null && key.length() > 64) {
-            throw new IllegalArgumentException("Idempotency-Key 最长 64 字符");
-        }
-        if (key != null && mapper.actionIdByKey(key) != null) {
-            return detail(warnIdText);
-        }
-
-        com.bjfu.lincao.common.security.CurrentUser user =
-                com.bjfu.lincao.common.security.UserContext.require();
-        Long personId = accounts.personIdOf(Long.parseLong(user.accountId()));
+        CurrentUser user = UserContext.require();
+        long accountId = Long.parseLong(user.accountId());
+        Long personId = accounts.personIdOf(accountId);
         if (personId == null) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "AUTH_0403",
-                    "当前账号未绑定人员，无法处置预警");
+            throw new BusinessException(HttpStatus.FORBIDDEN, "AUTH_0403", "当前账号未绑定人员，无法处置预警");
         }
-        // 不允许代填他人：handlerId 必须等于当前账号绑定人员
         if (request.handlerId() == null || request.handlerId().isBlank()) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "AUTH_0403", "handlerId 必须为当前账号绑定的人员");
         }
@@ -120,24 +128,47 @@ public class WarnService {
         if (current == null) {
             throw new BusinessException(HttpStatus.NOT_FOUND, "WARN_0404", "找不到该预警记录");
         }
+        if (!qualified(current, personId, user)) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARN_0422",
+                    "无处置资格：必须是触发时刻该片区的在任负责人");
+        }
+
+        String clientKey = emptyToNull(idempotencyKey);
+        if (clientKey != null && clientKey.length() > 64) {
+            throw new IllegalArgumentException("Idempotency-Key 最长 64 字符");
+        }
+        String auditAction = "CLOSED".equals(status) ? "CLOSE" : "HANDLE";
+        String scopeAction = "WARN_HANDLE"; // 作用域按业务动作隔离
+        String scopeKey = clientKey == null ? null
+                : Idempotency.scope(accountId, scopeAction, String.valueOf(warnId), clientKey);
+        String contentHash = Idempotency.content(status, result);
+        if (scopeKey != null) {
+            WarnMapper.ActionRow existed = mapper.actionByScope(scopeKey);
+            if (existed != null) {
+                if (!contentHash.equals(existed.getRequestHash())) {
+                    throw new BusinessException(HttpStatus.CONFLICT, "WARN_0409",
+                            "同一 Idempotency-Key 的请求内容与首次不一致");
+                }
+                return detail(warnIdText);
+            }
+        }
+
         String from = current.getHandleStatus();
-        // 状态机：PENDING→PROCESSING|CLOSED；PROCESSING→CLOSED；CLOSED 不可再动
         if ("CLOSED".equals(from)) {
             throw new BusinessException(HttpStatus.CONFLICT, "WARN_0409", "预警已结案，不能再次处理");
         }
         if ("PROCESSING".equals(from) && "PROCESSING".equals(status)) {
             throw new BusinessException(HttpStatus.CONFLICT, "WARN_0409", "预警已处于处理中");
         }
+
         try {
             int updated = mapper.updateHandle(warnId, status, personId, result, from);
             if (updated == 0) {
-                // 条件更新失败：并发下已被他人处理
                 throw new BusinessException(HttpStatus.CONFLICT, "WARN_0409",
                         "预警状态已被他人更新，请刷新后重试");
             }
-            mapper.insertAction(com.bjfu.lincao.common.IdGen.next(), warnId,
-                    "CLOSED".equals(status) ? "CLOSE" : "HANDLE", from, status,
-                    personId, Long.parseLong(user.accountId()), result, key);
+            mapper.insertAction(IdGen.next(), warnId, auditAction, from, status, personId, accountId,
+                    result, scopeKey, contentHash, TraceContext.current());
         } catch (BusinessException ex) {
             throw ex;
         } catch (org.springframework.dao.DataAccessException ex) {
@@ -147,41 +178,8 @@ public class WarnService {
         return detail(warnIdText);
     }
 
-    /** 接警/结案的角色门槛：护林员、数据管理员、系统管理员（多角色按具备的业务权限放行）。 */
-    private void requireWriteRole() {
-        com.bjfu.lincao.common.security.CurrentUser user =
-                com.bjfu.lincao.common.security.UserContext.require();
-        if (!user.hasRole("RANGER") && !user.hasRole("DATA_ADMIN") && !user.hasRole("SYS_ADMIN")) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "WARN_0403", "当前角色无权处理预警");
-        }
-    }
-
-    private String rootMessage(Throwable ex) {
-        Throwable t = ex;
-        while (t.getCause() != null && t != t.getCause()) {
-            t = t.getCause();
-        }
-        String msg = t.getMessage();
-        return msg == null ? "数据库规则校验失败" : msg;
-    }
-
-    public WarnDtos.RecordDetail detail(String warnIdText) {
-        long warnId = parseId(warnIdText, "warnId");
-        WarnMapper.DetailRow row = mapper.detail(warnId);
-        if (row == null) {
-            // 不在可见范围与不存在同响应，避免枚举
-            throw new BusinessException(HttpStatus.NOT_FOUND, "WARN_0404", "找不到该预警记录");
-        }
-        int total = row.getNotifyTotal() == null ? 0 : row.getNotifyTotal();
-        int acked = row.getNotifyAcked() == null ? 0 : row.getNotifyAcked();
-        Double rate = total == 0 ? null : Math.round(acked * 10000.0 / total) / 100.0;
-        return new WarnDtos.RecordDetail(toItem(row), parseSnapshot(row.getTriggerSnapshot()),
-                ruleSnapshot(row.getRuleId()), total, acked, rate, actions(row));
-    }
-
     public WarnDtos.NotificationList notifications(String warnIdText) {
         long warnId = parseId(warnIdText, "warnId");
-        // 先确认可见（详情查不到即不可见）
         if (mapper.detail(warnId) == null) {
             throw new BusinessException(HttpStatus.NOT_FOUND, "WARN_0404", "找不到该预警记录");
         }
@@ -199,6 +197,42 @@ public class WarnService {
         return new WarnDtos.NotificationList(items, items.size(), acked);
     }
 
+    // ---------------- 资格判断（actions 与 handle 共用） ----------------
+
+    /** 角色具备 + 触发时刻该片区在任负责人。 */
+    private boolean qualified(WarnMapper.DetailRow row, long personId, CurrentUser user) {
+        if (!hasHandleRole(user)) {
+            return false;
+        }
+        LocalDateTime triggeredAt = parseIso(row.getTriggeredAt());
+        if (triggeredAt == null || row.getRegionId() == null) {
+            return false;
+        }
+        return mapper.isOwnerAt(Long.parseLong(row.getRegionId()), personId, triggeredAt) > 0;
+    }
+
+    private boolean hasHandleRole(CurrentUser user) {
+        return user.hasRole("RANGER") || user.hasRole("DATA_ADMIN") || user.hasRole("SYS_ADMIN");
+    }
+
+    private List<String> actions(WarnMapper.DetailRow row) {
+        CurrentUser user = UserContext.get();
+        if (user == null || row == null) {
+            return List.of();
+        }
+        Long personId = accounts.personIdOf(Long.parseLong(user.accountId()));
+        if (personId == null || !qualified(row, personId, user)) {
+            return List.of();
+        }
+        String status = row.getHandleStatus();
+        if ("CLOSED".equals(status)) {
+            return List.of();
+        }
+        return "PENDING".equals(status) ? List.of("handle", "close") : List.of("close");
+    }
+
+    // ---------------- 内部工具 ----------------
+
     private WarnDtos.RecordItem toItem(WarnMapper.RecordRow row) {
         return new WarnDtos.RecordItem(row.getWarnId(), row.getWarnCode(), row.getRuleId(), row.getRegionId(),
                 row.getRegionName(), row.getOrgId(), row.getTriggeredAt(), row.getHazardType(),
@@ -206,7 +240,6 @@ public class WarnService {
                 row.getHandledAt(), row.getHandleResult(), row.getContent());
     }
 
-    /** 触发时使用的规则与阈值（解释"为什么触发"）。 */
     private WarnDtos.RuleSnapshot ruleSnapshot(String ruleIdText) {
         if (ruleIdText == null || ruleIdText.isBlank()) {
             return null;
@@ -220,28 +253,6 @@ public class WarnService {
                 meta.getHazardType(), meta.getWarnLevel(), mapper.conditions(ruleId));
     }
 
-    /**
-     * 当前用户对该预警可执行的动作。
-     * 写接口（PATCH /warn/records/{warnId}/handle）尚未开放，因此这里恒为空数组；
-     * 开放后由服务端按「角色 + 触发时刻该区域负责人」判定，前端只据此显示按钮。
-     */
-    private List<String> actions(WarnMapper.DetailRow row) {
-        com.bjfu.lincao.common.security.CurrentUser user = com.bjfu.lincao.common.security.UserContext.get();
-        if (user == null || row == null) {
-            return List.of();
-        }
-        boolean canHandle = user.hasRole("DATA_ADMIN") || user.hasRole("SYS_ADMIN")
-                || user.hasRole("RANGER");
-        if (!canHandle) {
-            return List.of();
-        }
-        String status = row.getHandleStatus();
-        if ("CLOSED".equals(status)) {
-            return List.of();
-        }
-        return "PENDING".equals(status) ? List.of("handle", "close") : List.of("close");
-    }
-
     private JsonNode parseSnapshot(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
@@ -251,6 +262,26 @@ public class WarnService {
         } catch (Exception ex) {
             return null;
         }
+    }
+
+    private LocalDateTime parseIso(String iso) {
+        if (iso == null || iso.isBlank()) {
+            return null;
+        }
+        try {
+            return OffsetDateTime.parse(iso).withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime();
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private String rootMessage(Throwable ex) {
+        Throwable t = ex;
+        while (t.getCause() != null && t != t.getCause()) {
+            t = t.getCause();
+        }
+        String msg = t.getMessage();
+        return msg == null ? "数据库规则校验失败" : msg;
     }
 
     private void checkPage(int page, int size) {

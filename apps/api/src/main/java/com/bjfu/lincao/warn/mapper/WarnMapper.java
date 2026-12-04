@@ -220,22 +220,48 @@ public interface WarnMapper {
                      @Param("handleResult") String handleResult,
                      @Param("fromStatus") String fromStatus);
 
-    @Select("SELECT action_id FROM warn_action_log WHERE idempotency_key = #{key}")
-    Long actionIdByKey(@Param("key") String key);
+    @Select("""
+            SELECT COUNT(*)
+              FROM core_region_owner o
+             WHERE o.region_id = #{regionId}
+               AND o.person_id = #{personId}
+               AND o.start_at <= #{triggeredAt}
+               AND (o.end_at IS NULL OR o.end_at > #{triggeredAt})
+            """)
+    long isOwnerAt(@Param("regionId") long regionId, @Param("personId") long personId,
+                   @Param("triggeredAt") LocalDateTime triggeredAt);
+
+    @Select("""
+            SELECT action_id AS actionId, request_hash AS requestHash
+              FROM warn_action_log
+             WHERE idempotency_key = #{key}
+            """)
+    ActionRow actionByScope(@Param("key") String key);
+
+    class ActionRow {
+        private String actionId;
+        private String requestHash;
+
+        public String getActionId() { return actionId; }
+        public void setActionId(String actionId) { this.actionId = actionId; }
+        public String getRequestHash() { return requestHash; }
+        public void setRequestHash(String requestHash) { this.requestHash = requestHash; }
+    }
 
     @org.apache.ibatis.annotations.Insert("""
             INSERT INTO warn_action_log
               (action_id, warn_id, action, from_status, to_status, person_id, account_id,
-               result_text, idempotency_key)
+               result_text, idempotency_key, request_hash, trace_id)
             VALUES
               (#{actionId}, #{warnId}, #{action}, #{fromStatus}, #{toStatus}, #{personId},
-               #{accountId}, #{resultText}, #{idempotencyKey})
+               #{accountId}, #{resultText}, #{idempotencyKey}, #{requestHash}, #{traceId})
             """)
     int insertAction(@Param("actionId") long actionId, @Param("warnId") long warnId,
                      @Param("action") String action, @Param("fromStatus") String fromStatus,
                      @Param("toStatus") String toStatus, @Param("personId") long personId,
                      @Param("accountId") long accountId, @Param("resultText") String resultText,
-                     @Param("idempotencyKey") String idempotencyKey);
+                     @Param("idempotencyKey") String idempotencyKey,
+                     @Param("requestHash") String requestHash, @Param("traceId") String traceId);
 
 class RuleRow {
         private String ruleId;

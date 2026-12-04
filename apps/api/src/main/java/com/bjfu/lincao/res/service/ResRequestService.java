@@ -44,19 +44,30 @@ public class ResRequestService {
             throw new IllegalArgumentException("reason 长度必须在 2..255");
         }
 
-        String key = blankToNull(idempotencyKey);
-        if (key != null && key.length() > 64) {
+        String clientKey = blankToNull(idempotencyKey);
+        if (clientKey != null && clientKey.length() > 64) {
             throw new IllegalArgumentException("Idempotency-Key 最长 64 字符");
         }
-        if (key != null) {
-            Long existing = mapper.requestIdByKey(key);
+        CurrentUser submitter = UserContext.require();
+        long submitterAccountId = Long.parseLong(submitter.accountId());
+        String sortedIds = ids.stream().sorted().map(String::valueOf)
+                .collect(java.util.stream.Collectors.joining(","));
+        String scopeKey = clientKey == null ? null
+                : com.bjfu.lincao.common.Idempotency.scope(submitterAccountId, "RES_SUBMIT", "res", clientKey);
+        String contentHash = com.bjfu.lincao.common.Idempotency.content(sortedIds, target, reason);
+        if (scopeKey != null) {
+            ResRequestMapper.IdemRow existing = mapper.requestByScope(scopeKey);
             if (existing != null) {
-                return new SubmitResult(detail(String.valueOf(existing)), false);
+                if (!contentHash.equals(existing.getRequestHash())) {
+                    throw new BusinessException(HttpStatus.CONFLICT, "RES_0409",
+                            "同一 Idempotency-Key 的请求内容与首次不一致");
+                }
+                return new SubmitResult(detail(String.valueOf(existing.getRequestId())), false);
             }
         }
 
-        CurrentUser user = UserContext.require();
-        long accountId = Long.parseLong(user.accountId());
+        CurrentUser user = submitter;
+        long accountId = submitterAccountId;
         Long personId = mapper.personOfAccount(accountId);
         if (personId == null) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "AUTH_0403", "当前账号未绑定人员，无法提交申请");
@@ -95,7 +106,7 @@ public class ResRequestService {
                 + "-" + String.format("%05d", seq == null ? 1 : seq);
         long requestId = IdGen.next();
         mapper.insertRequest(requestId, code, orgId, target, reason, ids.size(),
-                accountId, personId, key);
+                accountId, personId, scopeKey, contentHash);
         for (ResRequestMapper.ResourceRow row : rows) {
             mapper.insertItem(requestId, Long.parseLong(row.getResourceId()), row.getResourceCode(),
                     row.getSpeciesName(), Long.parseLong(row.getRegionId()),

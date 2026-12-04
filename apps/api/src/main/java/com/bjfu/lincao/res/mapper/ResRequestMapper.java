@@ -17,16 +17,17 @@ public interface ResRequestMapper {
     @Insert("""
             INSERT INTO res_change_request
               (request_id, request_code, org_id, status, version, growth_status, reason, item_count,
-               submitted_by, submitted_person, submitted_at, idempotency_key)
+               submitted_by, submitted_person, submitted_at, idempotency_key, request_hash)
             VALUES
               (#{requestId}, #{requestCode}, #{orgId}, 'PENDING_REVIEW', 1, #{growthStatus}, #{reason},
-               #{itemCount}, #{submittedBy}, #{submittedPerson}, UTC_TIMESTAMP(), #{idempotencyKey})
+               #{itemCount}, #{submittedBy}, #{submittedPerson}, UTC_TIMESTAMP(), #{idempotencyKey},
+               #{requestHash})
             """)
     int insertRequest(@Param("requestId") long requestId, @Param("requestCode") String requestCode,
                       @Param("orgId") long orgId, @Param("growthStatus") String growthStatus,
                       @Param("reason") String reason, @Param("itemCount") int itemCount,
                       @Param("submittedBy") long submittedBy, @Param("submittedPerson") Long submittedPerson,
-                      @Param("idempotencyKey") String idempotencyKey);
+                      @Param("idempotencyKey") String idempotencyKey, @Param("requestHash") String requestHash);
 
     @Insert("""
             INSERT INTO res_change_request_item
@@ -41,8 +42,22 @@ public interface ResRequestMapper {
                    @Param("regionId") long regionId, @Param("orgId") long orgId,
                    @Param("beforeGrowth") String beforeGrowth, @Param("afterGrowth") String afterGrowth);
 
-    @Select("SELECT request_id FROM res_change_request WHERE idempotency_key = #{key}")
-    Long requestIdByKey(@Param("key") String key);
+    @Select("""
+            SELECT request_id AS requestId, request_hash AS requestHash
+              FROM res_change_request
+             WHERE idempotency_key = #{key}
+            """)
+    IdemRow requestByScope(@Param("key") String key);
+
+    class IdemRow {
+        private String requestId;
+        private String requestHash;
+
+        public String getRequestId() { return requestId; }
+        public void setRequestId(String requestId) { this.requestId = requestId; }
+        public String getRequestHash() { return requestHash; }
+        public void setRequestHash(String requestHash) { this.requestHash = requestHash; }
+    }
 
     @Select("""
             SELECT r.request_id AS requestId, r.request_code AS requestCode, r.org_id AS orgId,

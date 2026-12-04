@@ -128,14 +128,15 @@ public interface OpsMapper {
             INSERT INTO ops_maintenance
               (maintenance_id, maintenance_code, device_id, maintenance_type, planned_at,
                started_at, finished_at, maintainer_id, before_status, after_status,
-               content, result, cost, idempotency_key)
+               content, result, cost, idempotency_key, request_hash)
             VALUES
               (#{maintenanceId}, #{maintenanceCode}, #{deviceId}, #{maintenanceType}, #{plannedAt},
                #{startedAt}, #{finishedAt}, #{maintainerId}, #{beforeStatus}, #{afterStatus},
-               #{content}, #{result}, #{cost}, #{idempotencyKey})
+               #{content}, #{result}, #{cost}, #{idempotencyKey}, #{requestHash})
             """)
     int insertMaintenance(@Param("maintenanceId") long maintenanceId,
                           @Param("idempotencyKey") String idempotencyKey,
+                          @Param("requestHash") String requestHash,
                           @Param("maintenanceCode") String maintenanceCode,
                           @Param("deviceId") long deviceId,
                           @Param("maintenanceType") String maintenanceType,
@@ -203,6 +204,27 @@ public interface OpsMapper {
             """)
     OpsDtos.Maintenance maintenanceById(@Param("maintenanceId") long maintenanceId);
 
-    @Select("SELECT maintenance_id FROM ops_maintenance WHERE idempotency_key = #{key}")
-    Long maintenanceIdByKey(@Param("key") String key);
+    @Select("""
+            SELECT maintenance_id AS maintenanceId, request_hash AS requestHash
+              FROM ops_maintenance
+             WHERE idempotency_key = #{key}
+            """)
+    IdemRow maintenanceByScope(@Param("key") String key);
+
+    @Select("""
+            SELECT CASE WHEN d.model LIKE '%虚拟%' OR d.model IN ('ERA5-Land','DEMO-SIM') THEN 1 ELSE 0 END
+              FROM core_device d
+             WHERE d.device_id = #{deviceId}
+            """)
+    Integer deviceVirtual(@Param("deviceId") long deviceId);
+
+    class IdemRow {
+        private String maintenanceId;
+        private String requestHash;
+
+        public String getMaintenanceId() { return maintenanceId; }
+        public void setMaintenanceId(String maintenanceId) { this.maintenanceId = maintenanceId; }
+        public String getRequestHash() { return requestHash; }
+        public void setRequestHash(String requestHash) { this.requestHash = requestHash; }
+    }
 }

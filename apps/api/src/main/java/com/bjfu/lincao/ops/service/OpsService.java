@@ -9,6 +9,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import com.bjfu.lincao.common.BusinessException;
+import com.bjfu.lincao.common.Idempotency;
+import com.bjfu.lincao.common.security.CurrentUser;
+import com.bjfu.lincao.common.security.UserContext;
 import com.bjfu.lincao.common.PageResult;
 import com.bjfu.lincao.ops.dto.OpsDtos;
 import com.bjfu.lincao.ops.mapper.OpsMapper;
@@ -39,14 +42,31 @@ public class OpsService {
     }
 
     public CreateResult createMaintenance(OpsDtos.MaintenanceCreate request, String idempotencyKey) {
-        String key = idempotencyKey == null || idempotencyKey.isBlank() ? null : idempotencyKey.trim();
-        if (key != null) {
-            if (key.length() > 64) {
-                throw new IllegalArgumentException("Idempotency-Key 最长 64 字符");
-            }
-            Long existed = mapper.maintenanceIdByKey(key);
+        CurrentUser currentUser = UserContext.require();
+        long currentAccountId = Long.parseLong(currentUser.accountId());
+        String clientKey = idempotencyKey == null || idempotencyKey.isBlank() ? null : idempotencyKey.trim();
+        if (clientKey != null && clientKey.length() > 64) {
+            throw new IllegalArgumentException("Idempotency-Key 最长 64 字符");
+        }
+        String scopeKey = clientKey == null ? null
+                : Idempotency.scope(currentAccountId, "MAINTENANCE",
+                    request == null ? "" : String.valueOf(request.deviceId()), clientKey);
+        String contentHash = Idempotency.content(request == null ? null : request.deviceId(),
+                request == null ? null : request.maintenanceType(),
+                request == null ? null : request.startedAt(),
+                request == null ? null : request.content(),
+                request == null ? null : request.beforeStatus(),
+                request == null ? null : request.afterStatus(),
+                request == null ? null : request.result(),
+                request == null || request.cost() == null ? null : request.cost().toPlainString());
+        if (scopeKey != null) {
+            OpsMapper.IdemRow existed = mapper.maintenanceByScope(scopeKey);
             if (existed != null) {
-                return new CreateResult(findMaintenance(existed), false);
+                if (!contentHash.equals(existed.getRequestHash())) {
+                    throw new BusinessException(HttpStatus.CONFLICT, "OPS_0409",
+                            "同一 Idempotency-Key 的请求内容与首次不一致");
+                }
+                return new CreateResult(findMaintenance(Long.parseLong(existed.getMaintenanceId())), false);
             }
         }
         if (request == null || request.deviceId() == null || request.deviceId().isBlank()) {
@@ -66,9 +86,7 @@ public class OpsService {
             throw new IllegalArgumentException("content 必填且不超过 500 字");
         }
         long maintainerId = parseId(request.maintainerId(), "maintainerId");
-        com.bjfu.lincao.common.security.CurrentUser user =
-                com.bjfu.lincao.common.security.UserContext.require();
-        Long myPerson = accounts.personIdOf(Long.parseLong(user.accountId()));
+        Long myPerson = accounts.personIdOf(currentAccountId);
         if (myPerson == null) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "AUTH_0403", "当前账号未绑定人员，无法登记维护");
         }
@@ -79,13 +97,23 @@ public class OpsService {
                 com.bjfu.lincao.common.security.UserContext.require().orgPath()) == 0) {
             throw new BusinessException(HttpStatus.NOT_FOUND, "OPS_0404", "找不到该设备");
         }
+        Integer virtual = mapper.deviceVirtual(deviceId);
+        if (virtual != null && virtual == 1) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "OPS_0422",
+                    "虚拟设备不支持登记维护（无现场实体）");
+        }
         if (mapper.countDeviceStart(deviceId, startedAt) > 0) {
             throw new BusinessException(HttpStatus.CONFLICT, "OPS_0409",
                     "同一设备同一开始时刻已有维护记录，请勿重复派工");
         }
+        String historical = mapper.statusAt(deviceId, startedAt);
         String before = emptyToNull(request.beforeStatus());
+        if (before != null && historical != null && !before.equals(historical)) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "OPS_0422",
+                    "beforeStatus 与开始时刻的历史状态不符（历史为 " + historical + "）");
+        }
         if (before == null) {
-            before = mapper.statusAt(deviceId, startedAt);
+            before = historical;
         }
         String after = emptyToNull(request.afterStatus());
         String result = request.result() == null || request.result().isBlank()
@@ -94,7 +122,8 @@ public class OpsService {
             throw new IllegalArgumentException("result 只支持 DONE / PARTIAL / FAILED");
         }
         if ("REPLACE".equals(type) && after == null) {
-            throw new IllegalArgumentException("REPLACE 必须给出 afterStatus（更换后的状态）");
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "OPS_0422",
+                    "更换（REPLACE）必须给出 afterStatus（更换后的状态）");
         }
         mapper.bumpMntSequence();
         Long seq = mapper.mntSequence();
@@ -102,7 +131,7 @@ public class OpsService {
                 + "-" + String.format("%05d", seq == null ? 1 : seq);
         long newId = com.bjfu.lincao.common.IdGen.next();
         try {
-            mapper.insertMaintenance(newId, key, code, deviceId, type,
+            mapper.insertMaintenance(newId, scopeKey, contentHash, code, deviceId, type,
                     parseUtc(request.plannedAt(), "plannedAt"), startedAt,
                     parseUtc(request.finishedAt(), "finishedAt"), maintainerId,
                     before, after, content, result, request.cost());
