@@ -1,8 +1,9 @@
 import { clearSession, getToken } from '../auth';
 import type { AccountProfile } from '../auth';
 import type {
-  DeviceStatus, MaintenanceItem, OfflineDevice, RegionStock, ResourceChange, ResourceItem,
-  ResourceSummary, WarnDetail, WarnNotifications, WarnRecord, WarnRule,
+  DeviceStatus, MaintenanceInput, MaintenanceItem, OfflineDevice, RegionStock, ResourceApplication,
+  ResourceApplicationDetail, ResourceApplicationInput, ResourceChange, ResourceItem,
+  ResourceSummary, ReviewDecision, WarnDetail, WarnNotifications, WarnRecord, WarnRule,
 } from './domainTypes';
 import type {
   CoreDevice,
@@ -36,7 +37,8 @@ async function fetchResponse(
   authenticated: boolean,
   accept: string,
 ): Promise<Response> {
-  const headers = new Headers({ Accept: accept });
+  const headers = new Headers(options.headers);
+  headers.set('Accept', accept);
   const token = authenticated ? getToken() : null;
   if (token) headers.set('Authorization', 'Bearer ' + token);
   if (options.body) headers.set('Content-Type', 'application/json');
@@ -121,6 +123,13 @@ function filtered<T>(path: string, filters: Filters, signal: AbortSignal) {
 function list<T>(path: string, filters: Filters, signal: AbortSignal) {
   return filtered<PageResult<T>>(path, filters, signal);
 }
+function command<T>(path: string, method: 'POST' | 'PATCH', body: object, key: string) {
+  return request<T>(path, {
+    method,
+    body: JSON.stringify(body),
+    headers: { 'Idempotency-Key': key },
+  });
+}
 export const api = {
   login: (accountName: string, password: string) =>
     request<LoginResponse>(
@@ -143,17 +152,29 @@ export const api = {
     request<WarnDetail>('warn/records/' + encodeURIComponent(id), { signal }),
   warnNotifications: (id: string, signal: AbortSignal) =>
     request<WarnNotifications>('warn/records/' + encodeURIComponent(id) + '/notifications', { signal }),
+  handleWarning: (id: string, body: { handleStatus: 'PROCESSING' | 'CLOSED'; handlerId: string; handleResult?: string }, key: string) =>
+    command<WarnDetail>('warn/records/' + encodeURIComponent(id) + '/handle', 'PATCH', body, key),
   resources: (q: Filters, s: AbortSignal) => list<ResourceItem>('res/resources', q, s),
   resourceChanges: (q: Filters, s: AbortSignal) => list<ResourceChange>('res/changes', q, s),
   regionStock: (q: Filters, s: AbortSignal) =>
     filtered<{ items: RegionStock[] }>('res/statistics/region-stock', q, s),
   resourceSummary: (q: Filters, s: AbortSignal) =>
     filtered<{ items: ResourceSummary[]; total: number }>('res/statistics/type-summary', q, s),
+  resourceApplications: (q: Filters, signal: AbortSignal) => list<ResourceApplication>('res/change-requests', q, signal),
+  resourceApplication: (id: string, signal: AbortSignal) =>
+    request<ResourceApplicationDetail>('res/change-requests/' + encodeURIComponent(id), { signal }),
+  submitResourceApplication: (body: ResourceApplicationInput, key: string) =>
+    command<ResourceApplicationDetail>('res/change-requests', 'POST', body, key),
+  reviewResourceApplication: (id: string, body: { decision: ReviewDecision; version: number; reason?: string }, key: string) =>
+    command<ResourceApplicationDetail>('res/change-requests/' + encodeURIComponent(id) + '/review', 'POST', body, key),
   offlineDevices: (signal: AbortSignal) =>
     request<{ items: OfflineDevice[]; total: number }>('ops/devices/offline', { signal }),
   deviceStatus: (id: string, q: Filters, signal: AbortSignal) =>
-    list<DeviceStatus>('ops/devices/' + encodeURIComponent(id) + '/status', q, signal),
+    filtered<PageResult<DeviceStatus> & { actions?: 'recordMaintenance'[] }>(
+      'ops/devices/' + encodeURIComponent(id) + '/status', q, signal),
   maintenances: (q: Filters, s: AbortSignal) => list<MaintenanceItem>('ops/maintenances', q, s),
+  createMaintenance: (body: MaintenanceInput, key: string) =>
+    command<MaintenanceItem>('ops/maintenances', 'POST', body, key),
   templates: (q: Filters, s: AbortSignal) => list<RptTemplate>('rpt/templates', q, s),
   accounts: (q: Filters, s: AbortSignal) => list<ManagedAccount>('platform/accounts', q, s),
   accountStatus: (id: string, active: boolean) =>

@@ -1,5 +1,6 @@
-import { Button } from 'antd';
+import { Alert, Button } from 'antd';
 import type { ReactNode } from 'react';
+import { ApiError } from '../api/client';
 import { go, href, type Params, type View } from '../navigation';
 import { readFilters } from '../query';
 
@@ -62,5 +63,15 @@ export function UtcTime({ value }: { value?: string | null }) {
 
 export function displayNumber(value?: number | null, unit = '') {
   return value == null ? '—' : value.toLocaleString('zh-CN', { maximumFractionDigits: 4 }) + unit;
+}
+
+export function CommandError({ error, retry }: { error?: Error; retry?: () => void }) {
+  if (!error) return null;
+  const details = error instanceof ApiError ? [error.code, error.traceId].filter(Boolean).join(' · ') : undefined;
+  return (
+    <Alert className="operation-feedback" showIcon type="error" message={error.message} description={details}
+      action={error instanceof ApiError && error.status === 409 && retry
+        ? <Button size="small" onClick={retry}>刷新状态</Button> : undefined} />
+  );
 }
 

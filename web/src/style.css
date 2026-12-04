@@ -368,6 +368,117 @@ details code {
 .primary a {
   align-self: stretch;
 }
+.bar {
+  flex-wrap: wrap;
+  gap: 0 clamp(14px, 2vw, 36px);
+}
+.primary {
+  gap: clamp(9px, 1.2vw, 22px);
+}
+.primary a,
+.identity button {
+  white-space: nowrap;
+}
+.identity {
+  min-width: 0;
+}
+.identity span {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1250px) {
+  .brand,
+  .identity {
+    margin-block: 12px;
+  }
+  .primary {
+    order: 1;
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .primary a {
+    min-height: 42px;
+  }
+}
+.domain-tabs {
+  flex-wrap: wrap;
+  column-gap: clamp(12px, 2vw, 24px);
+  row-gap: 2px;
+}
+.domain-back {
+  display: inline-block;
+  margin: 20px 0 0;
+}
+.domain-panel {
+  margin: 20px 0;
+  padding: clamp(14px, 2.3vw, 25px);
+  background: #f8faf7;
+  border: 1px solid #d9e5d9;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.domain-panel .ant-table-wrapper {
+  margin-top: 14px;
+}
+.domain-toolbar,
+.domain-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+.domain-toolbar {
+  justify-content: space-between;
+}
+.domain-actions {
+  margin-block: 10px;
+}
+.domain-selection {
+  margin-bottom: 12px;
+  padding: 0 14px;
+  background: #eaf2e9;
+  border-radius: 6px;
+}
+.domain-facts,
+.domain-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 10px 16px;
+}
+.domain-facts dt {
+  font-size: 13px;
+  color: #526558;
+}
+.domain-facts dd {
+  margin: 5px 0 0;
+}
+.domain-field {
+  display: grid;
+  gap: 6px;
+  margin-block: 12px;
+}
+.domain-field select {
+  min-width: 0;
+  width: 100%;
+}
+.domain-form {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.domain-advanced,
+.operation-feedback {
+  margin-block: 14px;
+}
+.domain-preview {
+  max-height: 170px;
+  overflow-y: auto;
+  padding-left: 24px;
+}
+.domain-content-cell {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
 @media (min-width: 1100px) {
   .filters {
     margin: 36px 0;
@@ -436,7 +547,6 @@ details code {
   }
   .primary {
     gap: 15px;
-    flex-wrap: wrap;
   }
   .primary a {
     font-size: 14px;

@@ -2,6 +2,7 @@ export interface AccountProfile {
   accountId: string;
   accountName: string;
   personId?: string | null;
+  personName?: string | null;
   orgId: string;
   orgPath?: string;
   roles: string[];

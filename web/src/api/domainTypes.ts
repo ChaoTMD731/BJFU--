@@ -25,6 +25,11 @@ export interface WarnDetail extends WarnRecord {
   notifyTotal: number;
   notifyAcked: number;
   ackRatePct?: number | null;
+  actions?: ('handle' | 'close')[];
+  rule?: {
+    ruleName: string;
+    conditions: { seqNo: number; metricType: string; comparator: string; thresholdValue: number; unit?: string | null; logicOp?: string | null }[];
+  } | null;
 }
 
 export interface WarnRule {
@@ -65,12 +70,55 @@ export interface ResourceItem {
   resourceCode: string;
   resourceType: ResourceType;
   regionId: string;
+  orgId: string;
   speciesName: string;
   quantity?: number | null;
   areaHa?: number | null;
   growthStatus: GrowthStatus;
   plantedAt?: string | null;
   updatedAt: string;
+}
+
+export type ResourceRequestStatus = 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED';
+export type ReviewDecision = 'APPROVE' | 'REJECT';
+export interface ResourceApplicationInput {
+  resourceIds: string[];
+  growthStatus: GrowthStatus;
+  reason: string;
+}
+interface Actor {
+  accountId: string;
+  displayName?: string | null;
+}
+export interface ResourceApplication {
+  requestId: string;
+  requestCode: string;
+  status: ResourceRequestStatus;
+  version: number;
+  reason: string;
+  growthStatus: GrowthStatus;
+  itemCount: number;
+  submittedBy: Actor;
+  submittedAt: string;
+  reviewedBy?: Actor | null;
+  reviewedAt?: string | null;
+  reviewReason?: string | null;
+  appliedAt?: string | null;
+  updated: number;
+  changeIds: string[];
+  actions: ('approve' | 'reject')[];
+}
+export interface ResourceApplicationItem {
+  resourceId: string;
+  resourceCode: string;
+  speciesName?: string | null;
+  regionName?: string | null;
+  beforeGrowthStatus: GrowthStatus;
+  afterGrowthStatus: GrowthStatus;
+}
+export interface ResourceApplicationDetail {
+  summary: ResourceApplication;
+  items: ResourceApplicationItem[];
 }
 
 export interface ResourceChange {
@@ -152,5 +200,18 @@ export interface MaintenanceItem {
   content: string;
   result: 'DONE' | 'PARTIAL' | 'FAILED';
   cost?: number | null;
+}
+
+export interface MaintenanceInput {
+  deviceId: string;
+  maintenanceType: MaintenanceType;
+  startedAt: string;
+  finishedAt?: string;
+  plannedAt?: string;
+  maintainerId: string;
+  content: string;
+  result: MaintenanceItem['result'];
+  afterStatus?: RunStatus;
+  cost?: number;
 }
 

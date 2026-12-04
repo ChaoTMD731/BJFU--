@@ -16,7 +16,8 @@ import subprocess
 import sys
 
 MYSQL = os.environ.get("LINCAO_MYSQL", r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe")
-DB_ARGS = ["-h127.0.0.1", "-P3307", "-uroot", "--default-character-set=utf8mb4", "lincao", "-N", "-B"]
+MYSQL_PORT = os.environ.get("LINCAO_MYSQL_PORT", "3307")
+DB_ARGS = ["-h127.0.0.1", f"--port={MYSQL_PORT}", "-uroot", "--default-character-set=utf8mb4", "lincao", "-N", "-B"]
 
 
 def query(sql: str) -> list[list[str]]:

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Button } from 'antd';
 import Login from './pages/Login';
 import Monitor from './pages/Monitor';
@@ -10,10 +10,17 @@ import { clearSession, getToken, type AccountProfile } from './auth';
 import { href, route, type View } from './navigation';
 import { Result, useQuery } from './query';
 
+const Warnings = lazy(() => import('./pages/Warnings'));
+const Resources = lazy(() => import('./pages/Resources'));
+const Operations = lazy(() => import('./pages/Operations'));
+
 const titles: Record<View, string> = {
   accounts: '账号管理',
   regions: '管护片区',
   monitor: '环境监测',
+  warnings: '灾害预警',
+  resources: '资源管理',
+  operations: '设备运维',
   reports: '统计报表',
 };
 function Workspace({ account }: { account: AccountProfile }) {
@@ -60,19 +67,27 @@ function Workspace({ account }: { account: AccountProfile }) {
         </div>
       </header>
       <main className="workspace" key={href(view, params)}>
-        {view === 'accounts' ? (
-          admin ? (
-            <Accounts params={params} />
+        <Suspense fallback={<p role="status">正在加载页面…</p>}>
+          {view === 'accounts' ? (
+            admin ? (
+              <Accounts params={params} />
+            ) : (
+              <h1>此页面仅向系统管理员开放</h1>
+            )
+          ) : view === 'regions' ? (
+            <Regions params={params} ranger={ranger} />
+          ) : view === 'monitor' ? (
+            <Monitor params={params} />
+          ) : view === 'warnings' ? (
+            <Warnings params={params} account={account} />
+          ) : view === 'resources' ? (
+            <Resources params={params} account={account} />
+          ) : view === 'operations' ? (
+            <Operations params={params} account={account} />
           ) : (
-            <h1>此页面仅向系统管理员开放</h1>
-          )
-        ) : view === 'regions' ? (
-          <Regions params={params} ranger={ranger} />
-        ) : view === 'monitor' ? (
-          <Monitor params={params} />
-        ) : (
-          <Reports params={params} />
-        )}
+            <Reports params={params} />
+          )}
+        </Suspense>
       </main>
     </>
   );
