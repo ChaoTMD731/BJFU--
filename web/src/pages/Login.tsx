@@ -2,11 +2,22 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Form, Input } from 'antd';
 import { api, ApiError } from '../api/client';
 import { saveSession } from '../auth';
+
 export default function Login({ onSuccess }: { onSuccess: () => void }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const [registrationContact, setRegistrationContact] = useState<string>(
+    import.meta.env.VITE_REGISTRATION_CONTACT?.trim() ?? '',
+  );
   useEffect(() => {
     document.title = '登录 · 智慧林草系统';
+    const controller = new AbortController();
+    void api.registrationContact(controller.signal).then(({ phone }) => {
+      if (phone && !controller.signal.aborted) setRegistrationContact(phone);
+    }).catch(() => {
+      // 联系信息暂不可用时仍可登录。
+    });
+    return () => controller.abort();
   }, []);
   async function login({ accountName, password }: { accountName: string; password: string }) {
     setBusy(true);
@@ -53,6 +64,12 @@ export default function Login({ onSuccess }: { onSuccess: () => void }) {
               登录
             </Button>
           </Form>
+          <p className="login-contact">
+            注册请联系管理员
+            {registrationContact && (
+              <>（<a href={`tel:${registrationContact.replace(/[^\d+]/g, '')}`}>{registrationContact}</a>）</>
+            )}
+          </p>
         </section>
       </main>
     </>

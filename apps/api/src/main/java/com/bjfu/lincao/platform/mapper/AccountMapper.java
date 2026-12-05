@@ -12,7 +12,7 @@ import org.apache.ibatis.annotations.Update;
 public interface AccountMapper {
 
     @Select("SELECT account_id, account_name, password_hash, person_id, org_id, fail_count, "
-            + "locked_until, is_active, session_version FROM platform_account WHERE account_name = #{accountName}")
+            + "locked_until, is_active, session_version FROM platform_account WHERE account_name = #{accountName} AND deleted_at IS NULL")
     AccountRow findByAccountName(@Param("accountName") String accountName);
 
     @Select("SELECT account_id, account_name, password_hash, person_id, org_id, fail_count, "

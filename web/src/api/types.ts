@@ -136,6 +136,17 @@ export interface ManagedAccount {
   roleCodes: string;
   active: boolean;
 }
+export interface AccountCreationOptions {
+  organizations: { orgId: string; orgName: string }[];
+  people: { personId: string; personName: string; orgId: string }[];
+}
+export interface CreateAccountInput {
+  accountName: string;
+  password: string;
+  orgId: string;
+  personId?: string;
+  roles: string[];
+}
 export interface ReportContent {
   source: 'ARCHIVE' | 'RECOMPUTED';
   note: string;

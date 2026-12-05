@@ -12,6 +12,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    define: mode === 'desktop' ? { 'import.meta.env.VITE_API_BASE': JSON.stringify('') } : undefined,
     server: {
       port: 5173,
       host: true, // 允许局域网/虚拟机访问开发服务器
