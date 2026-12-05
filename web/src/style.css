@@ -362,6 +362,11 @@ details code {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.account-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
 @media (max-width: 760px) {
   .login-layout {
     display: block;

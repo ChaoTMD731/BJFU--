@@ -39,6 +39,10 @@ tags:
 paths:
   /api/v1/platform/accounts:
     $ref: './paths/platform.yaml#/paths/~1api~1v1~1platform~1accounts'
+  /api/v1/platform/accounts/creation-options:
+    $ref: './paths/platform.yaml#/paths/~1api~1v1~1platform~1accounts~1creation-options'
+  /api/v1/platform/accounts/{accountId}:
+    $ref: './paths/platform.yaml#/paths/~1api~1v1~1platform~1accounts~1{accountId}'
   /api/v1/platform/accounts/remote-access-code:
     $ref: './paths/platform.yaml#/paths/~1api~1v1~1platform~1accounts~1remote-access-code'
   /api/v1/auth/registration-contact:

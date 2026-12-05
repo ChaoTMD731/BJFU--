@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bjfu.lincao.platform.mapper.ManagedAccountMapper">
+  <insert id="create">
+    INSERT INTO platform_account (account_id, account_name, password_hash, org_id, person_id)
+    VALUES (#{id}, #{name}, #{hash}, #{orgId}, #{personId})
+  </insert>
+
+  <insert id="grantRole">
+    INSERT INTO platform_account_role (account_id, role_id, granted_by)
+    SELECT #{id}, role_id, #{operatorId}
+    FROM platform_role WHERE role_code = #{role}
+  </insert>
+
+  <insert id="audit">
+    INSERT INTO platform_audit_log (audit_id, table_name, row_pk, action, operator_id, operator_org, trace_id)
+    VALUES (#{auditId}, 'platform_account', #{target}, #{action}, #{operatorId}, #{operatorOrg}, #{traceId})
+  </insert>
+</mapper>

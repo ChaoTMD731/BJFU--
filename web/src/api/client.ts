@@ -7,6 +7,8 @@ import type {
   ResourceSummary, ReviewDecision, WarnDetail, WarnNotifications, WarnRecord, WarnRule,
 } from './domainTypes';
 import type {
+  AccountCreationOptions,
+  CreateAccountInput,
   CoreDevice,
   EnvStatistics,
   RegionBoundary,
@@ -190,6 +192,14 @@ export const api = {
     command<MaintenanceItem>('ops/maintenances', 'POST', body, key),
   templates: (q: Filters, s: AbortSignal) => list<RptTemplate>('rpt/templates', q, s),
   accounts: (q: Filters, s: AbortSignal) => list<ManagedAccount>('platform/accounts', q, s),
+  accountCreationOptions: (signal: AbortSignal) =>
+    request<AccountCreationOptions>('platform/accounts/creation-options', { signal }),
+  createAccount: (input: CreateAccountInput) => request<ManagedAccount>('platform/accounts', {
+    method: 'POST', body: JSON.stringify(input),
+  }),
+  deleteAccount: async (id: string) => {
+    await fetchResponse('platform/accounts/' + encodeURIComponent(id), { method: 'DELETE' }, true, 'application/json');
+  },
   remoteAccessCode: () => request<{ code: string }>('platform/accounts/remote-access-code', { cache: 'no-store' }),
   accountStatus: (id: string, active: boolean) =>
     request<ManagedAccount>('platform/accounts/' + encodeURIComponent(id) + '/status', {
