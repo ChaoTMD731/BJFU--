@@ -75,7 +75,7 @@ async function reportArchive(id: string, signal: AbortSignal) {
     'rpt/reports/' + encodeURIComponent(id) + '/download',
     { signal },
     true,
-    'text/csv',
+    'text/csv, application/json',
   );
   const disposition = response.headers.get('Content-Disposition') ?? '';
   const declaredName = /(?:^|;)\s*filename="([A-Za-z0-9_-]+[.]csv)"/i.exec(disposition)?.[1];

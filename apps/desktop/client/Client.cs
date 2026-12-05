@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 
@@ -15,6 +16,13 @@ internal static class Client
     private static string root;
     private static string webRoot;
     private static string backend = "http://127.0.0.1:8080";
+    private const string AccessHeader = "X-Lincao-Access";
+    private const string SecurityCodeName = "非局域网访问身份验证安全码";
+    private static bool requireAccessCode;
+    private static string accessCode;
+    private static string lanBackend;
+    private static string lanCertificateSha256;
+    private static bool connectedThroughLan;
     private static int port = 5599;
     private static string edgePath;
     private static TcpListener listener;
@@ -37,14 +45,15 @@ internal static class Client
         { ".txt", "text/plain; charset=utf-8" },
     };
 
-    private static void Main()
+    private static void Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
+        ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         root = AppDomain.CurrentDomain.BaseDirectory;
         webRoot = Path.Combine(root, "web");
         ReadConfig();
 
-        if (!Directory.Exists(webRoot))
+        if (!File.Exists(Path.Combine(webRoot, "index.html")))
         {
             Console.WriteLine("[错误] 找不到 web 目录：" + webRoot);
             Console.WriteLine("请确认解压完整，web 与 LinCaoClient.exe 在同一层。");
@@ -52,10 +61,47 @@ internal static class Client
             return;
         }
 
+        if (lanBackend != null && lanCertificateSha256 != null &&
+            Probe(lanBackend + "/actuator/health", true, 1800))
+        {
+            backend = lanBackend;
+            connectedThroughLan = true;
+            Console.WriteLine("[连接] 已找到局域网内的后端，可直接使用业务账号登录。");
+        }
+        if (requireAccessCode && !connectedThroughLan)
+        {
+            if (new Uri(backend).Scheme != Uri.UriSchemeHttps)
+            {
+                Console.WriteLine("[错误] 非局域网访问需要有效的 HTTPS 后端地址。");
+                Pause();
+                return;
+            }
+            accessCode = ReadAccessCode();
+            if (string.IsNullOrEmpty(accessCode))
+            {
+                Console.WriteLine("[提示] 请向项目组长领取" + SecurityCodeName + "并重新打开客户端。");
+                Pause();
+                return;
+            }
+        }
+
         try
         {
-            listener = new TcpListener(IPAddress.Loopback, port);
-            listener.Start();
+            try
+            {
+                listener = StartListener(port);
+            }
+            catch (SocketException ex)
+            {
+                if (ex.SocketErrorCode != SocketError.AddressAlreadyInUse)
+                {
+                    throw;
+                }
+                listener = StartListener(0);
+                int availablePort = ((IPEndPoint)listener.LocalEndpoint).Port;
+                Console.WriteLine("[提示] 端口 " + port + " 已占用，改用 " + availablePort + "。");
+                port = availablePort;
+            }
         }
         catch (Exception ex)
         {
@@ -77,19 +123,34 @@ internal static class Client
         Console.WriteLine("========================================");
         Console.WriteLine();
 
-        if (!Probe(backend + "/actuator/health"))
+        if (connectedThroughLan || Probe(backend + "/actuator/health", false, 3500))
         {
-            Console.WriteLine("[提示] 后端暂时没有响应，界面会显示连接失败。");
-            Console.WriteLine("       请先启动 LinCaoServer.exe（后端服务）。");
-            Console.WriteLine();
+            Console.WriteLine("[就绪] 后端已连接。");
+        }
+        else
+        {
+            Console.WriteLine(requireAccessCode
+                ? "[连接未就绪] 请确认组长已启动后端。安全码有误时，请重开客户端重新输入。"
+                : "[等待后端] 请启动后端服务，或检查 config.ini 的 backend 地址。");
         }
 
-        OpenWindow(url);
+        if (Array.IndexOf(args, "--no-browser") < 0)
+        {
+            OpenWindow(url);
+        }
 
         while (true)
         {
             Thread.Sleep(1000);
         }
+    }
+
+    private static TcpListener StartListener(int requestedPort)
+    {
+        TcpListener server = new TcpListener(IPAddress.Loopback, requestedPort);
+        server.ExclusiveAddressUse = true;
+        server.Start();
+        return server;
     }
 
     private static void ReadConfig()
@@ -113,9 +174,19 @@ internal static class Client
             }
             string key = line.Substring(0, eq).Trim().ToLowerInvariant();
             string value = line.Substring(eq + 1).Trim();
-            if (key == "backend")
+            if (key == "backend" && value.Length > 0)
             {
-                backend = value.TrimEnd('/');
+                Uri address;
+                if (Uri.TryCreate(value, UriKind.Absolute, out address)
+                    && (address.Scheme == Uri.UriSchemeHttp || address.Scheme == Uri.UriSchemeHttps)
+                    && address.UserInfo.Length == 0 && address.Query.Length == 0 && address.Fragment.Length == 0)
+                {
+                    backend = address.AbsoluteUri.TrimEnd('/');
+                }
+                else
+                {
+                    Console.WriteLine("[提示] backend 地址格式无效，使用默认本机地址。");
+                }
             }
             else if (key == "port")
             {
@@ -129,18 +200,103 @@ internal static class Client
             {
                 edgePath = value;
             }
+            else if (key == "requireaccesscode")
+            {
+                bool.TryParse(value, out requireAccessCode);
+            }
+            else if (key == "lanbackend")
+            {
+                Uri address;
+                IPAddress ip;
+                if (Uri.TryCreate(value, UriKind.Absolute, out address) && address.Scheme == Uri.UriSchemeHttps &&
+                    address.AbsolutePath == "/" && address.UserInfo.Length == 0 && address.Query.Length == 0 &&
+                    address.Fragment.Length == 0 && IPAddress.TryParse(address.Host, out ip) && IsPrivateIPv4(ip))
+                {
+                    lanBackend = address.GetLeftPart(UriPartial.Authority);
+                }
+            }
+            else if (key == "lancertificatesha256" && value.Length == 64)
+            {
+                lanCertificateSha256 = value.ToUpperInvariant();
+            }
         }
     }
 
-    private static bool Probe(string url)
+    private static bool IsPrivateIPv4(IPAddress address)
+    {
+        byte[] ip = address.GetAddressBytes();
+        return ip.Length == 4 && (ip[0] == 127 || ip[0] == 10 || (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) ||
+            (ip[0] == 192 && ip[1] == 168));
+    }
+
+    private static string ReadAccessCode()
+    {
+        string configured = Environment.GetEnvironmentVariable("LINCAO_SHARE_CODE");
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            return configured.Trim();
+        }
+        if (Console.IsInputRedirected)
+        {
+            return null;
+        }
+
+        Console.Write(SecurityCodeName + "（向项目组长领取）：");
+        StringBuilder value = new StringBuilder();
+        ConsoleKeyInfo key;
+        while ((key = Console.ReadKey(true)).Key != ConsoleKey.Enter)
+        {
+            if (key.Key == ConsoleKey.Backspace && value.Length > 0)
+            {
+                value.Length--;
+            }
+            else if (!char.IsControl(key.KeyChar) && value.Length < 128)
+            {
+                value.Append(key.KeyChar);
+            }
+        }
+        Console.WriteLine();
+        return value.ToString().Trim();
+    }
+
+    private static void ConfigureBackendRequest(HttpWebRequest request, bool forLan)
+    {
+        request.Proxy = null;
+        request.AllowAutoRedirect = false;
+        if (forLan)
+        {
+            request.ServerCertificateValidationCallback = (sender, certificate, chain, errors) =>
+            {
+                if (certificate == null)
+                {
+                    return false;
+                }
+                using (var x509 = new System.Security.Cryptography.X509Certificates.X509Certificate2(certificate))
+                using (SHA256 sha256 = SHA256.Create())
+                {
+                    return DateTime.Now >= x509.NotBefore && DateTime.Now <= x509.NotAfter &&
+                        BitConverter.ToString(sha256.ComputeHash(x509.RawData)).Replace("-", "") == lanCertificateSha256;
+                }
+            };
+        }
+        else if (!string.IsNullOrEmpty(accessCode))
+        {
+            request.Headers[AccessHeader] = accessCode;
+        }
+    }
+
+    private static bool Probe(string url, bool forLan, int timeoutMs)
     {
         try
         {
             HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
-            request.Timeout = 3000;
+            request.Timeout = timeoutMs;
+            request.ReadWriteTimeout = timeoutMs;
+            ConfigureBackendRequest(request, forLan);
             using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
             {
-                return (int)response.StatusCode < 500;
+                return response.StatusCode == HttpStatusCode.OK &&
+                    response.ContentType.StartsWith("application/", StringComparison.OrdinalIgnoreCase);
             }
         }
         catch
@@ -237,6 +393,8 @@ internal static class Client
         {
             try
             {
+                client.ReceiveTimeout = 15000;
+                client.SendTimeout = 15000;
                 NetworkStream stream = client.GetStream();
                 string header = ReadHeader(stream);
                 if (header == null)
@@ -290,30 +448,25 @@ internal static class Client
 
     private static string ReadHeader(NetworkStream stream)
     {
-        MemoryStream buffer = new MemoryStream();
-        byte[] one = new byte[1];
-        while (true)
+        using (MemoryStream buffer = new MemoryStream())
         {
-            int read = stream.Read(one, 0, 1);
-            if (read <= 0)
+            uint lastFourBytes = 0;
+            while (buffer.Length < 64 * 1024)
             {
-                return buffer.Length > 0 ? Encoding.UTF8.GetString(buffer.ToArray()) : null;
-            }
-            buffer.WriteByte(one[0]);
-            if (buffer.Length >= 4 && buffer.Length % 2 == 0)
-            {
-                byte[] data = buffer.ToArray();
-                int n = data.Length;
-                if (data[n - 4] == 13 && data[n - 3] == 10 && data[n - 2] == 13 && data[n - 1] == 10)
+                int value = stream.ReadByte();
+                if (value < 0)
                 {
-                    return Encoding.UTF8.GetString(data);
+                    return null;
+                }
+                buffer.WriteByte((byte)value);
+                lastFourBytes = (lastFourBytes << 8) | (uint)value;
+                if (lastFourBytes == 0x0D0A0D0A)
+                {
+                    return Encoding.UTF8.GetString(buffer.ToArray());
                 }
             }
-            if (buffer.Length > 64 * 1024)
-            {
-                return null;
-            }
         }
+        return null;
     }
 
     private static byte[] ReadBody(NetworkStream stream, Dictionary<string, string> headers)
@@ -347,9 +500,8 @@ internal static class Client
     {
         HttpWebRequest request = (HttpWebRequest)WebRequest.Create(backend + target);
         request.Method = method;
-        request.AllowAutoRedirect = false;
         request.Timeout = 15000;
-        request.Proxy = null;
+        ConfigureBackendRequest(request, connectedThroughLan);
 
         // 只转发白名单头：HttpWebRequest 对 User-Agent/Referer 等受限头会抛异常，
         // 未捕获会导致连接被直接关闭（curl 表现为 HTTP 000）。
@@ -360,7 +512,8 @@ internal static class Client
             if (key.Equals("Host", StringComparison.OrdinalIgnoreCase)
                 || key.Equals("Connection", StringComparison.OrdinalIgnoreCase)
                 || key.Equals("Content-Length", StringComparison.OrdinalIgnoreCase)
-                || key.Equals("Accept-Encoding", StringComparison.OrdinalIgnoreCase))
+                || key.Equals("Accept-Encoding", StringComparison.OrdinalIgnoreCase)
+                || key.Equals(AccessHeader, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -382,18 +535,16 @@ internal static class Client
                 request.Headers[key] = pair.Value;
             }
         }
-
-        if (body.Length > 0)
-        {
-            request.ContentLength = body.Length;
-            using (Stream requestStream = request.GetRequestStream())
-            {
-                requestStream.Write(body, 0, body.Length);
-            }
-        }
-
         try
         {
+            if (body.Length > 0)
+            {
+                request.ContentLength = body.Length;
+                using (Stream requestStream = request.GetRequestStream())
+                {
+                    requestStream.Write(body, 0, body.Length);
+                }
+            }
             using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
             {
                 Log("后端响应 " + (int)response.StatusCode + " len=" + response.ContentLength);
@@ -403,16 +554,18 @@ internal static class Client
         }
         catch (WebException ex)
         {
-            HttpWebResponse response = ex.Response as HttpWebResponse;
-            if (response != null)
+            using (HttpWebResponse response = ex.Response as HttpWebResponse)
             {
-                WriteResponse(stream, response);
-            }
-            else
-            {
-                byte[] message = Encoding.UTF8.GetBytes(
-                    "{\"code\":\"CLIENT_0503\",\"message\":\"无法连接后端服务\"}");
-                WriteRaw(stream, "503 Service Unavailable", "application/json; charset=utf-8", message);
+                if (response != null)
+                {
+                    WriteResponse(stream, response);
+                }
+                else
+                {
+                    byte[] message = Encoding.UTF8.GetBytes(
+                        "{\"code\":\"CLIENT_0503\",\"message\":\"后端暂时不可用，请确认服务已启动后重试\"}");
+                    WriteRaw(stream, "503 Service Unavailable", "application/json; charset=utf-8", message);
+                }
             }
         }
     }
@@ -458,7 +611,8 @@ internal static class Client
 
         string relative = path.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
         string full = Path.GetFullPath(Path.Combine(webRoot, relative));
-        string fullRoot = Path.GetFullPath(webRoot);
+        string fullRoot = Path.GetFullPath(webRoot).TrimEnd(Path.DirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
 
         if (!full.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
         {
