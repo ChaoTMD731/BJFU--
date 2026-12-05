@@ -1,6 +1,11 @@
 package com.bjfu.lincao.platform.service;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.Arrays;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,7 +17,13 @@ import com.bjfu.lincao.platform.mapper.ManagedAccountMapper;
 @Service
 public class AccountManagement {
     private final ManagedAccountMapper accounts;
-    public AccountManagement(ManagedAccountMapper accounts) { this.accounts=accounts; }
+    private final String remoteAccessCodeFile;
+
+    public AccountManagement(ManagedAccountMapper accounts,
+                             @Value("${lincao.remote-access-code-file:}") String remoteAccessCodeFile) {
+        this.accounts = accounts;
+        this.remoteAccessCodeFile = remoteAccessCodeFile;
+    }
 
     public boolean sessionValid(String id, long version) {
         Long current=accounts.activeVersion(Long.parseLong(id));
@@ -27,6 +38,23 @@ public class AccountManagement {
         requireAdmin();
         if(page<1 || size<1 || size>100) throw new IllegalArgumentException("分页参数超出范围");
         return PageResult.of(accounts.list(size,(long)(page-1)*size),accounts.count(),page,size);
+    }
+
+    public String remoteAccessCode() {
+        requireAdmin();
+        if (!remoteAccessCodeFile.isBlank()) {
+            try {
+                String code = Files.readString(Path.of(remoteAccessCodeFile)).strip();
+                if (code.matches("[A-Za-z0-9_-]{24}")) return code;
+            } catch (IOException | InvalidPathException ex) {
+                throw remoteAccessUnavailable();
+            }
+        }
+        throw remoteAccessUnavailable();
+    }
+
+    private BusinessException remoteAccessUnavailable() {
+        return new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "AUTH_0503", "远程访问安全码暂不可用，请确认组员入口已配置");
     }
     @Transactional
     public ManagedAccount change(long id, Boolean active) {

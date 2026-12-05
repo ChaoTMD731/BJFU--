@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Alert, Button, Popconfirm, Table } from 'antd';
+import { Alert, Button, Popconfirm, Space, Table, Typography } from 'antd';
 import { api } from '../api/client';
 import type { ManagedAccount } from '../api/types';
 import type { Params } from '../navigation';
@@ -13,6 +13,42 @@ const roles: Record<string, string> = {
   PUBLIC: '公众用户',
 };
 export const roleName = (code: string) => roles[code] ?? code;
+
+function RemoteAccessCode() {
+  const [code, setCode] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  async function reveal() {
+    setLoading(true);
+    setError('');
+    try {
+      const result = await api.remoteAccessCode();
+      setCode(result.code);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '暂时无法获取安全码');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="domain-panel" aria-labelledby="remote-access-heading">
+      <h2 id="remote-access-heading">非局域网访问身份验证安全码</h2>
+      <p>组员从外网连接时需要输入此码。请私下提供给需要访问的组员。</p>
+      {error && <Alert type="error" message={error} showIcon />}
+      {code ? (
+        <Space wrap>
+          <Typography.Text code copyable={{ tooltips: ['复制安全码', '已复制'] }}>
+            {code}
+          </Typography.Text>
+          <Button onClick={() => setCode('')}>隐藏安全码</Button>
+        </Space>
+      ) : <Button loading={loading} onClick={() => void reveal()}>查看安全码</Button>}
+    </section>
+  );
+}
+
 export default function Accounts({ params }: { params: Params }) {
   const { page, size } = pagination(params);
   const state = useQuery(useCallback((s) => api.accounts({ page, size }, s), [page, size]));
@@ -39,6 +75,7 @@ export default function Accounts({ params }: { params: Params }) {
   return (
     <>
       <Heading title="账号管理">查看用户的角色和所属单位，管理账号能否登录系统。</Heading>
+      <RemoteAccessCode />
       {notice && (
         <Alert showIcon type={notice.success ? 'success' : 'error'} message={notice.text} />
       )}

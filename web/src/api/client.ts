@@ -132,6 +132,8 @@ function command<T>(path: string, method: 'POST' | 'PATCH', body: object, key: s
   });
 }
 export const api = {
+  registrationContact: (signal: AbortSignal) =>
+    request<{ phone: string }>('auth/registration-contact', { signal }, false),
   login: (accountName: string, password: string) =>
     request<LoginResponse>(
       'auth/login',
@@ -188,6 +190,7 @@ export const api = {
     command<MaintenanceItem>('ops/maintenances', 'POST', body, key),
   templates: (q: Filters, s: AbortSignal) => list<RptTemplate>('rpt/templates', q, s),
   accounts: (q: Filters, s: AbortSignal) => list<ManagedAccount>('platform/accounts', q, s),
+  remoteAccessCode: () => request<{ code: string }>('platform/accounts/remote-access-code', { cache: 'no-store' }),
   accountStatus: (id: string, active: boolean) =>
     request<ManagedAccount>('platform/accounts/' + encodeURIComponent(id) + '/status', {
       method: 'PUT',
