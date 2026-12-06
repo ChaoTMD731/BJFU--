@@ -31,13 +31,18 @@ public interface PublicReportMapper {
                @Param("longitude") BigDecimal longitude, @Param("latitude") BigDecimal latitude,
                @Param("reportType") String reportType, @Param("description") String description);
 
-    @Insert("""
-            INSERT INTO sys_sequence (seq_name, next_val) VALUES ('PUB', 1)
-            ON DUPLICATE KEY UPDATE next_val = next_val + 1
+    /**
+     * 原子取号：单条语句完成"建行/自增 + 记录本连接最后值"，
+     * 避免并发下"先 +1 再 SELECT"读到同一个号（E108）。
+     * 必须与 SELECT LAST_INSERT_ID() 在同一事务/连接内使用。
+     */
+    @Update("""
+            INSERT INTO sys_sequence (seq_name, next_val) VALUES ('PUB', LAST_INSERT_ID(1))
+            ON DUPLICATE KEY UPDATE next_val = LAST_INSERT_ID(next_val + 1)
             """)
     int bumpPubSequence();
 
-    @Select("SELECT next_val FROM sys_sequence WHERE seq_name = 'PUB'")
+    @Select("SELECT LAST_INSERT_ID()")
     Long pubSequence();
 
     @Select("SELECT org_id FROM core_region WHERE region_id = #{regionId}")

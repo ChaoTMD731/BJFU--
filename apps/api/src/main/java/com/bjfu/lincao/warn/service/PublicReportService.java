@@ -6,6 +6,7 @@ import java.util.List;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.bjfu.lincao.common.BusinessException;
 import com.bjfu.lincao.common.IdGen;
@@ -33,6 +34,7 @@ public class PublicReportService {
         this.accounts = accounts;
     }
 
+    @Transactional
     public PublicReportDtos.Item submit(PublicReportDtos.SubmitRequest request) {
         CurrentUser user = UserContext.require();
         // 本轮口径：公众账号登录后提交（对外可匿名填写姓名/电话，但必须是有 PUBLIC 角色的账号）
