@@ -12,11 +12,11 @@ import org.apache.ibatis.annotations.Update;
 public interface AccountMapper {
 
     @Select("SELECT account_id, account_name, password_hash, person_id, org_id, fail_count, "
-            + "locked_until, is_active FROM platform_account WHERE account_name = #{accountName}")
+            + "locked_until, is_active, session_version FROM platform_account WHERE account_name = #{accountName} AND deleted_at IS NULL")
     AccountRow findByAccountName(@Param("accountName") String accountName);
 
     @Select("SELECT account_id, account_name, password_hash, person_id, org_id, fail_count, "
-            + "locked_until, is_active FROM platform_account WHERE account_id = #{accountId}")
+            + "locked_until, is_active, session_version FROM platform_account WHERE account_id = #{accountId}")
     AccountRow findById(@Param("accountId") long accountId);
 
     @Select("SELECT r.role_code FROM platform_account_role ar "
@@ -52,6 +52,9 @@ public interface AccountMapper {
         private Integer failCount;
         private java.time.LocalDateTime lockedUntil;
         private Boolean isActive;
+        private long sessionVersion;
+        public long getSessionVersion() { return sessionVersion; }
+        public void setSessionVersion(long value) { sessionVersion = value; }
 
         public Long getAccountId() { return accountId; }
         public void setAccountId(Long accountId) { this.accountId = accountId; }

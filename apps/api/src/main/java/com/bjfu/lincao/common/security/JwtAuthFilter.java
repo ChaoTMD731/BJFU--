@@ -15,7 +15,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 /**
  * 解析 Bearer 令牌并写入 {@link UserContext}；对需要登录的路径做前置拦截。
- * 免登录：/api/v1/auth/login、/actuator/**、静态资源。
+ * 免登录：登录和注册联系信息、/actuator/**、静态资源。
  */
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
@@ -23,7 +23,11 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final ObjectMapper mapper;
 
-    public JwtAuthFilter(JwtService jwtService, ObjectMapper mapper) {
+    private final com.bjfu.lincao.platform.service.AccountManagement accounts;
+
+    public JwtAuthFilter(JwtService jwtService, ObjectMapper mapper,
+                         com.bjfu.lincao.platform.service.AccountManagement accounts) {
+        this.accounts = accounts;
         this.jwtService = jwtService;
         this.mapper = mapper;
     }
@@ -33,23 +37,26 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String path = request.getRequestURI();
         List<String> publicPrefixes = List.of("/api/v1/auth/login", "/actuator", "/error");
+        boolean publicRequest = publicPrefixes.stream().anyMatch(path::startsWith)
+                || ("GET".equals(request.getMethod()) && "/api/v1/auth/registration-contact".equals(path));
 
         String header = request.getHeader("Authorization");
         CurrentUser user = null;
         if (header != null && header.startsWith("Bearer ")) {
             try {
                 JwtService.Payload payload = jwtService.verify(header.substring(7).trim());
+                if (!accounts.sessionValid(payload.sub(), payload.ver()))
+                    throw new UnauthenticatedException("账号已停用或会话已失效，请重新登录");
                 user = new CurrentUser(payload.sub(), payload.org(), payload.path(), payload.roles());
             } catch (UnauthenticatedException ex) {
-                if (publicPrefixes.stream().noneMatch(path::startsWith)) {
+                if (!publicRequest) {
                     writeUnauthorized(response, ex.getMessage());
                     return;
                 }
             }
         }
 
-        boolean requiresAuth = path.startsWith("/api/")
-                && publicPrefixes.stream().noneMatch(path::startsWith);
+        boolean requiresAuth = path.startsWith("/api/") && !publicRequest;
         if (requiresAuth && user == null) {
             writeUnauthorized(response, "未登录或登录已过期");
             return;

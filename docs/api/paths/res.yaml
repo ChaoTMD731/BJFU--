@@ -282,3 +282,97 @@ components:
           items:
             type: string
           description: 本次写入的变动记录 ID（字符串）。
+
+    # ===== 资源变更申请与审批（V031，2026-12-04） =====
+    ResChangeRequestCreate:
+      type: object
+      required: [resourceIds, growthStatus, reason]
+      properties:
+        resourceIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items: { type: string }
+        growthStatus:
+          type: string
+          enum: [SEEDLING, GROWING, MATURE]
+          description: 目标生长状态；只允许相邻向前流转
+        reason:
+          type: string
+          minLength: 2
+          maxLength: 255
+
+    ResChangeRequestReview:
+      type: object
+      required: [decision, version]
+      properties:
+        decision:
+          type: string
+          enum: [APPROVE, REJECT]
+        reason:
+          type: string
+          maxLength: 255
+          description: 退回时必填
+        version:
+          type: integer
+          minimum: 1
+          description: 申请当前版本；不一致返回 409
+
+    ResActor:
+      type: object
+      properties:
+        accountId: { type: string }
+        displayName: { type: string, nullable: true }
+
+    ResChangeRequestItem:
+      type: object
+      required: [resourceId, resourceCode, beforeGrowthStatus, afterGrowthStatus]
+      properties:
+        resourceId: { type: string }
+        resourceCode: { type: string }
+        speciesName: { type: string }
+        regionId: { type: string }
+        regionName: { type: string }
+        beforeGrowthStatus: { type: string, enum: [SEEDLING, GROWING, MATURE] }
+        afterGrowthStatus:  { type: string, enum: [SEEDLING, GROWING, MATURE] }
+        quantity: { type: integer, nullable: true }
+        areaHa: { type: number, nullable: true }
+
+    ResChangeRequestSummary:
+      type: object
+      required: [requestId, requestCode, orgId, status, version, reason, growthStatus,
+                 itemCount, submittedBy, submittedAt, updated, changeIds, actions]
+      properties:
+        requestId: { type: string }
+        requestCode: { type: string, example: REQ-20261204-00001 }
+        orgId: { type: string }
+        status: { type: string, enum: [PENDING_REVIEW, APPROVED, REJECTED] }
+        version: { type: integer }
+        reason: { type: string }
+        growthStatus: { type: string, enum: [SEEDLING, GROWING, MATURE] }
+        itemCount: { type: integer }
+        submittedBy: { $ref: '#/components/schemas/ResActor' }
+        submittedAt: { type: string, format: date-time }
+        reviewedBy: { $ref: '#/components/schemas/ResActor', nullable: true }
+        reviewedAt: { type: string, format: date-time, nullable: true }
+        reviewReason: { type: string, nullable: true }
+        appliedAt: { type: string, format: date-time, nullable: true }
+        updated: { type: integer, description: 未生效时为 0 }
+        changeIds:
+          type: array
+          items: { type: string }
+          description: 生效后写入的流水 ID，用于对账
+        actions:
+          type: array
+          items: { type: string, enum: [approve, reject] }
+          description: 当前调用人可执行的动作；本人提交或终态返回 []
+
+    ResChangeRequestDetail:
+      type: object
+      required: [summary, items]
+      properties:
+        summary: { $ref: '#/components/schemas/ResChangeRequestSummary' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ResChangeRequestItem' }

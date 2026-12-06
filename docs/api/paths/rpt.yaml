@@ -1,8 +1,41 @@
 # 统计分析域 DTO 模型（V050）
 # 路径在 docs/api/openapi.yaml 的 /api/v1/rpt/* 中登记，通过 external $ref 引用本文件 DTO。
 # 通用约定见 docs/api/conventions.md；错误码：RPT_0001 / RPT_0404。
+paths:
+  /api/v1/rpt/reports/{reportId}/content:
+    get:
+      operationId: readReportContent
+      tags: [rpt]
+      summary: 阅读授权范围内的报告正文
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: reportId, in: path, required: true, schema: {type: string}}
+        - {$ref: '../openapi.yaml#/components/parameters/PageParam'}
+        - {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200':
+          description: 归档原文或从业务事实重算的分页正文
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReportContent'}
+        '400': {description: 分页或编号非法}
+        '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+        '404': {description: 报告不存在或超出组织范围}
+        '409': {description: 报告过期或生成失败}
+        '422': {description: 不支持的指标或归档超过在线阅读上限}
 components:
   schemas:
+    ReportContent:
+      type: object
+      required: [source, note, columns, rows, hasNext]
+      properties:
+        source: {type: string, enum: [ARCHIVE, RECOMPUTED]}
+        note: {type: string}
+        columns: {type: array, items: {type: string}}
+        rows: {type: array, items: {type: array, items: {type: string, nullable: true}}}
+        csv: {type: string, description: 仅在读取归档时提供}
+        hasNext: {type: boolean}
     RptTemplateItem:
       type: object
       required: [templateId, templateCode, templateName, orgId, statDimension, statMetric, periodType, isActive]
@@ -50,7 +83,7 @@ components:
 
     RptReportItem:
       type: object
-      required: [reportId, templateId, templateName, orgId, periodStart, periodEnd, triggerMode, filePath, rowCount, reportStatus]
+      required: [reportId, templateId, templateName, orgId, periodStart, periodEnd, triggerMode, filePath, rowCount, reportStatus, canRead, canDownload, fileState, generatedAt]
       properties:
         reportId:
           type: string
@@ -80,6 +113,20 @@ components:
         reportStatus:
           type: string
           enum: [GENERATED, FAILED, EXPIRED]
+        canRead:
+          type: boolean
+          description: 当前角色可读正文（模板读授权且状态为 GENERATED）
+        canDownload:
+          type: boolean
+          description: 当前角色可下载（can_download=1 且状态 GENERATED 且归档文件可用）；前端只据此决定按钮态，后端仍独立校验
+        fileState:
+          type: string
+          enum: [ARCHIVED, EXPIRED, MISSING, NONE]
+          description: 归档可用 / 已过期 / 文件缺失 / 未生成
+        generatedAt:
+          type: string
+          format: date-time
+          description: 生成时间（UTC，以 Z 结尾）
 
     RptReportPage:
       type: object

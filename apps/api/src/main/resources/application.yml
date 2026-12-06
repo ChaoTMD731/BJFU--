@@ -20,6 +20,7 @@ spring:
     hikari:
       maximum-pool-size: 10
       minimum-idle: 2
+      connection-init-sql: "SET time_zone = '+00:00'"   # 统一 UTC，避免 created_at 落本地时区
       connection-timeout: 3000
       pool-name: lincao-master-pool
   jackson:
@@ -48,6 +49,8 @@ logging:
     com.bjfu.lincao: INFO
 
 lincao:
+  remote-access-code-file: ${LINCAO_REMOTE_ACCESS_CODE_FILE:}
+  registration-contact: ${LINCAO_REGISTRATION_CONTACT:}
   jwt:
     # 生产必须用环境变量 LINCAO_JWT_SECRET 覆盖；默认值仅本机开发
     secret: ${LINCAO_JWT_SECRET:dev-only-secret-change-me-min-16}

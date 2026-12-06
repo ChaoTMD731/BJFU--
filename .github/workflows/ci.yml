@@ -220,6 +220,40 @@ jobs:
           test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM warn_rule WHERE rule_id >= 9900")" -eq 0
           test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM public_report WHERE report_id >= 9900")" -eq 0
 
+      - name: 设备运维域测试数据与离线判定验证
+        run: |
+          set -euo pipefail
+
+          echo "--- 执行运维域测试数据（状态时序 + 告警 + 维护，重复执行保持幂等）"
+          mysql -h127.0.0.1 -uroot lincao < db/testdata/ops/01_ops_testdata.sql
+          mysql -h127.0.0.1 -uroot lincao < db/testdata/ops/01_ops_testdata.sql
+          S=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM ops_device_status")
+          A=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM ops_status_alert")
+          M=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM ops_maintenance")
+          echo "status=$S alert=$A maintenance=$M"
+          test "$S" -eq 144
+          test "$A" -eq 10
+          test "$M" -eq 12
+
+          echo "--- 关键结果：离线设备视图应返回 1 台（306，离线 28 小时）"
+          OFF=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_ops_offline_device")
+          DEV=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT device_id FROM v_ops_offline_device LIMIT 1")
+          HRS=$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT offline_hours FROM v_ops_offline_device LIMIT 1")
+          echo "offline=$OFF device=$DEV hours=$HRS"
+          test "$OFF" -eq 1
+          test "$DEV" = "306"
+          test "$HRS" -ge 1
+
+          echo "--- 未处置告警与维护履历视图"
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_ops_open_alert")" -eq 10
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM v_ops_maintenance_history")" -ge 12
+
+          echo "--- 脏数据：期望全部报错且无残留"
+          ERRS=$(mysql --force -h127.0.0.1 -uroot lincao < db/testdata/ops/02_ops_dirty_cases.sql 2>&1 | grep -c '^ERROR' || true)
+          echo "dirty errors=$ERRS"
+          test "$ERRS" -ge 1
+          test "$(mysql -h127.0.0.1 -uroot -N -B lincao -e "SELECT COUNT(*) FROM ops_device_status WHERE device_id >= 9900")" -eq 0
+
       - name: 统计分析域测试数据与生成过程验证
         run: |
           set -euo pipefail

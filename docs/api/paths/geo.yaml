@@ -1,0 +1,194 @@
+# 地图与监测统计 DTO（F01 / F02 / F03）
+# 路径在 docs/api/openapi.yaml 登记，通过 external $ref 引用本文件 schema。
+components:
+  schemas:
+    RegionBoundary:
+      type: object
+      required: [regionId, version, layer, source, precisionM, validFrom, geojson]
+      properties:
+        regionId:
+          type: string
+        version:
+          type: string
+          example: v1
+        layer:
+          type: string
+          enum: [RESERVE, SUBRESERVE]
+          description: RESERVE 保护区总体 / SUBRESERVE 子片区
+        source:
+          type: string
+          enum: [OFFICIAL, OSM, SCHEMATIC]
+        precisionM:
+          type: number
+          nullable: true
+          description: 边界精度（米）；示意数据为 500
+        validFrom:
+          type: string
+          format: date-time
+        validEnd:
+          type: string
+          format: date-time
+          nullable: true
+          description: 为空表示当前有效
+        geojson:
+          type: object
+          description: 标准 GeoJSON Feature（type=Feature，含 geometry 与 properties：regionId/version/layer/source/precisionM/validFrom）；坐标顺序（经度,纬度）
+          required: [type, geometry, properties]
+          additionalProperties: true
+
+    CoreSensor:
+      type: object
+      required: [sensorId, metricType]
+      properties:
+        sensorId:
+          type: string
+        sensorCode:
+          type: string
+        metricType:
+          type: string
+          enum: [TEMP, HUMIDITY, SOIL, IMAGE]
+        unit:
+          type: string
+          nullable: true
+          description: 由 metricType 决定：℃ / % / m³/m³ / 张
+        rangeMin:
+          type: number
+          nullable: true
+        rangeMax:
+          type: number
+          nullable: true
+
+    CoreDevice:
+      type: object
+      required: [deviceId, deviceName, deviceType, regionId, coordinateSource, sensors]
+      properties:
+        deviceId:
+          type: string
+        deviceName:
+          type: string
+        deviceType:
+          type: string
+          enum: [SENSOR, CAMERA, ALARM]
+        regionId:
+          type: string
+          description: 设备当前归属片区（install_region_id，语义不变）
+        deployedRegionId:
+          type: string
+          nullable: true
+          description: asOf 时刻生效部署所属片区（历史归属）；无部署记录时为空
+        deployedRegionName:
+          type: string
+          nullable: true
+        deploymentId:
+          type: string
+          nullable: true
+          description: as-of 时刻有效的部署记录
+        startAt:
+          type: string
+          format: date-time
+          nullable: true
+        endAt:
+          type: string
+          format: date-time
+          nullable: true
+        longitude:
+          type: number
+          nullable: true
+          description: 允许为空表示位置未知
+        latitude:
+          type: number
+          nullable: true
+        coordinateSource:
+          type: string
+          enum: [SURVEY, SCHEMATIC, SATELLITE, UNKNOWN]
+        precisionM:
+          type: number
+          nullable: true
+        virtual:
+          type: boolean
+          description: true 表示虚拟气象格点（非现场设备）
+        sensors:
+          type: array
+          items:
+            $ref: '#/components/schemas/CoreSensor'
+
+    EnvCoverage:
+      type: object
+      properties:
+        firstAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastAt:
+          type: string
+          format: date-time
+          nullable: true
+        expectedIntervalSec:
+          type: integer
+          nullable: true
+          description: 预期采样间隔（秒）
+
+    EnvStatsBucket:
+      type: object
+      required: [bucketAt, bucketEnd, validCnt, invalidCnt, expectedCnt, missingCnt]
+      properties:
+        bucketAt:
+          type: string
+          format: date-time
+        bucketEnd:
+          type: string
+          format: date-time
+        validCnt:
+          type: integer
+        invalidCnt:
+          type: integer
+        expectedCnt:
+          type: integer
+          nullable: true
+          description: 桶内应采样数；无法确定预期间隔时为空
+        missingCnt:
+          type: integer
+          nullable: true
+          description: max(0, expectedCnt - validCnt - invalidCnt)
+        avgValue:
+          type: number
+          nullable: true
+          description: 只算 VALID；空桶为 null
+        minValue:
+          type: number
+          nullable: true
+        maxValue:
+          type: number
+          nullable: true
+
+    EnvStatsSeries:
+      type: object
+      required: [regionId, sensorId, metricType, sourceType, buckets]
+      properties:
+        regionId:
+          type: string
+        sensorId:
+          type: string
+        metricType:
+          type: string
+        unit:
+          type: string
+          nullable: true
+        sourceType:
+          type: string
+          enum: [REAL_DEVICE, REANALYSIS, SIMULATED, MANUAL]
+        buckets:
+          type: array
+          items:
+            $ref: '#/components/schemas/EnvStatsBucket'
+
+    EnvStatisticsResponse:
+      type: object
+      required: [series]
+      properties:
+        coverage:
+          $ref: '#/components/schemas/EnvCoverage'
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/EnvStatsSeries'
