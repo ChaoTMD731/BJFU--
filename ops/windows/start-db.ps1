@@ -1,7 +1,8 @@
 ﻿param(
   [Parameter(Mandatory = $true)][string]$Repo,
   [string]$Datadir = 'D:\lincao\mysql-master',
-  [int]$Port = 3307
+  [int]$Port = 3307,
+  [string]$BindAddress = $(if ($env:LINCAO_DB_BIND) { $env:LINCAO_DB_BIND } else { '127.0.0.1' })
 )
 
 $ErrorActionPreference = 'Continue'
@@ -25,7 +26,7 @@ if (-not $listening) {
   Write-Host "[start] starting mysqld on $Port ..."
   $p = Start-Process -FilePath "$bin\mysqld.exe" `
     -ArgumentList "--basedir=`"$base`"", "--datadir=`"$Datadir`"", "--port=$Port", `
-                  "--bind-address=127.0.0.1", "--mysqlx=0", "--console" `
+                  "--bind-address=$BindAddress", "--mysqlx=0", "--console" `
     -PassThru -WindowStyle Hidden
   $ok = $false
   for ($i = 0; $i -lt 60; $i++) {
@@ -62,4 +63,4 @@ Write-Host '[status] objects:'
 & $m @margs -t -e "SELECT table_type, COUNT(*) AS cnt FROM information_schema.tables WHERE table_schema='lincao' GROUP BY table_type;"
 Write-Host '[status] key rows:'
 & $m @margs -t lincao -e "SELECT (SELECT COUNT(*) FROM core_region) AS regions, (SELECT COUNT(*) FROM core_sensor) AS sensors, (SELECT COUNT(*) FROM env_monitor_data) AS monitor_rows;"
-Write-Host "[done] 3307 ready. connection: mysql -h127.0.0.1 -P$Port -uroot lincao"
+Write-Host "[done] 3307 ready (bind=$BindAddress). connection: mysql -h127.0.0.1 -P$Port -uroot lincao"

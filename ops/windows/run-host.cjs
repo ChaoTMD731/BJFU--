@@ -83,7 +83,7 @@ async function run() {
     }
     const db = start(join(config.mysqlHome, 'bin', 'mysqld.exe'), [
       `--basedir=${config.mysqlHome}`, `--datadir=${config.mysqlDataDir}`, '--port=3307',
-      '--bind-address=127.0.0.1', '--mysqlx=0', '--console',
+      `--bind-address=${process.env.LINCAO_DB_BIND || '127.0.0.1'}`, '--mysqlx=0', '--console',
     ], 'MySQL');
     await waitUntilReady(hasDatabase, db, 'MySQL');
   }
